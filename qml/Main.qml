@@ -404,6 +404,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     Reveal.shown: Player.showingLyrics
                     suspended: UiState.immersiveOpen
+                    still: Qt.application.state !== Qt.ApplicationActive
                 }
                 QueuePanel {
                     anchors.fill: parent

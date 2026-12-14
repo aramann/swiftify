@@ -19,9 +19,11 @@
 #include "render/SpectrumItem.h"
 
 #include "app/Settings.h"
+#include "motion/FrameTicker.h"
 #include "render/SpectrumSource.h"
 #include "theme/PlayerStyle.h"
 
+#include <QGuiApplication>
 #include <QQuickWindow>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
@@ -252,6 +254,14 @@ SpectrumItem::SpectrumItem(QQuickItem *parent)
             update();
         });
     }
+    // a window left behind another app's still shows, and macos keeps
+    // promotion at 120 hz for as long as it asks for every frame
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this] {
+        if (m_frameConnection || m_ticking) {
+            stopFrames();
+            ensureFrames();
+        }
+    });
     rebuildStyle();
 }
 
@@ -496,10 +506,31 @@ bool SpectrumItem::wantsFrames() const
     return m_active || m_loading || isMoving();
 }
 
+namespace {
+
+/// shown, but under other windows or on another space: nothing it draws is seen
+bool covered(const QQuickWindow *window)
+{
+    return window->isVisible() && !window->isExposed();
+}
+
+} // namespace
+
 void SpectrumItem::ensureFrames()
 {
     // and only while shown and uncovered
-    if (m_suspended || !isVisible() || !window() || !wantsFrames()) {
+    if (m_suspended || !isVisible() || !window() || covered(window()) || !wantsFrames()) {
+        return;
+    }
+    // in the background it moves on the shared 30 hz ticker rather than with
+    // every frame the display shows
+    if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+        if (!m_ticking) {
+            m_frameClockRunning = false;
+            m_ticking = true;
+            connect(FrameTicker::instance(), &FrameTicker::tick, this, &SpectrumItem::onFrame);
+            FrameTicker::instance()->subscribe(this);
+        }
         return;
     }
     if (!m_frameConnection) {
@@ -513,12 +544,17 @@ void SpectrumItem::stopFrames()
 {
     disconnect(m_frameConnection);
     m_frameConnection = {};
+    if (m_ticking) {
+        m_ticking = false;
+        disconnect(FrameTicker::instance(), &FrameTicker::tick, this, &SpectrumItem::onFrame);
+        FrameTicker::instance()->unsubscribe(this);
+    }
     m_frameClockRunning = false;
 }
 
 void SpectrumItem::onFrame()
 {
-    if (m_suspended || !isVisible() || !wantsFrames()) {
+    if (m_suspended || !isVisible() || !window() || covered(window()) || !wantsFrames()) {
         stopFrames();
         return;
     }

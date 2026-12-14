@@ -190,6 +190,7 @@ private:
     QElapsedTimer m_frameClock;
     bool m_frameClockRunning = false;
     QMetaObject::Connection m_frameConnection;
+    bool m_ticking = false;
     qreal m_contentOpacity = 1;
     QVariantAnimation m_opacityAnimation;
     bool m_configured = false;

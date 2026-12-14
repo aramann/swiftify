@@ -29,6 +29,9 @@ Item {
 
     /// under the immersive player: the lines change, nothing scrolls
     property bool suspended: false
+    /// with the app in the background the column still follows the song, but
+    /// lands on each line at once rather than redrawing the window for its springs
+    property bool still: false
     property MaterialScheme scheme: Appearance.colors
 
     Column {
@@ -90,13 +93,13 @@ Item {
             scroll.stop()
             // with reduced motion the column scrolls there on a plain ease
             // out, every line together, rather than as a wave
-            if (animated && Appearance.reduceMotion && !Appearance.performanceMode) {
+            if (animated && !root.still && Appearance.reduceMotion && !Appearance.performanceMode) {
                 scroll.to = target
                 scroll.start()
                 return
             }
             list.contentY = target
-            if (animated && !Appearance.reduceMotion) {
+            if (animated && !root.still && !Appearance.reduceMotion) {
                 list.stepped(delta)
             }
         }
@@ -164,15 +167,15 @@ Item {
                 opacity: line.active ? 1 : 0.34
 
                 Behavior on springing {
-                    enabled: !root.suspended && !Appearance.reduceMotion
+                    enabled: !root.suspended && !root.still && !Appearance.reduceMotion
                     Bounce {}
                 }
                 Behavior on eased {
-                    enabled: !root.suspended && Appearance.reduceMotion && !Appearance.performanceMode
+                    enabled: !root.suspended && !root.still && Appearance.reduceMotion && !Appearance.performanceMode
                     NumberAnimation { duration: 420; easing.type: Easing.OutCubic }
                 }
                 Behavior on opacity {
-                    enabled: !root.suspended
+                    enabled: !root.suspended && !root.still
                     NumberAnimation { duration: Appearance.duration(280); easing.type: Easing.InOutQuad }
                 }
             }

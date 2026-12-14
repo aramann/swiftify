@@ -58,6 +58,7 @@
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickRenderControl>
+#include <qpa/qwindowsysteminterface.h>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QRegularExpression>
@@ -2793,6 +2794,7 @@ private slots:
             QSKIP("counting frames needs the offscreen gpu rig");
         }
         rig.playSomething();
+        QWindowSystemInterface::handleApplicationStateChanged<QWindowSystemInterface::SynchronousDelivery>(Qt::ApplicationActive);
         // counted from before the meter, which still draws as it goes away
         int drawn = 0;
         const auto meter = rig.show(QStringLiteral("CompactMeter"));
@@ -2813,6 +2815,19 @@ private slots:
         frames(90);
         QVERIFY(!qobject_cast<SpectrumItem *>(meter.get())->isMoving());
         // and still drawn every frame, as long as music plays
+        QVERIFY2(frames(10) >= 10, qPrintable(QString::number(drawn)));
+        // with the app in the background it keeps moving, but on the 30 hz
+        // ticker rather than with every frame
+        QWindowSystemInterface::handleApplicationStateChanged<QWindowSystemInterface::SynchronousDelivery>(Qt::ApplicationInactive);
+        int background = 0;
+        for (int frame = 0; frame < 30; ++frame) {
+            drawn = 0;
+            QTest::qWait(16);
+            rig.render();
+            background += drawn > 0 ? 1 : 0;
+        }
+        QVERIFY2(background > 0 && background < 25, qPrintable(QString::number(background)));
+        QWindowSystemInterface::handleApplicationStateChanged<QWindowSystemInterface::SynchronousDelivery>(Qt::ApplicationActive);
         QVERIFY2(frames(10) >= 10, qPrintable(QString::number(drawn)));
         // paused, its bars fall, and once they rest nothing more is drawn
         meter->setProperty("active", false);
