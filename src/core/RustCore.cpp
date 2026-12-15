@@ -232,16 +232,10 @@ QCoro::Task<> RustCore::restartAudioOutput()
     co_await request([&](quint64 id) { swiftify_core_restart_audio_output(m_core, id); });
 }
 
-QCoro::Task<QString> RustCore::lyricsJson(QString spotifyUri)
-{
-    const QByteArray uri = spotifyUri.toUtf8();
-    co_return co_await request([&](quint64 id) { swiftify_core_lyrics_json(m_core, id, uri.constData()); });
-}
-
 QCoro::Task<QString> RustCore::findLyricsJson(QString requestJson)
 {
     const QByteArray json = requestJson.toUtf8();
-    co_return co_await this->request([&](quint64 id) { swiftify_core_find_lyrics_json(m_core, id, json.constData()); });
+    co_return co_await request([&](quint64 id) { swiftify_core_find_lyrics_json(m_core, id, json.constData()); });
 }
 
 QCoro::Task<QString> RustCore::playlistJson(QString playlistUri)

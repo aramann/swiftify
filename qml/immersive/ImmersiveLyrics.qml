@@ -63,7 +63,7 @@ Item {
 
     LyricsClock {
         id: clock
-        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible
+        running: Player.activeLyricMoves && root.visible
     }
 
     ListView {
@@ -100,31 +100,17 @@ Item {
             fragmentShader: "qrc:/shaders/edge_fade.frag.qsb"
         }
 
-        // scrolled by hand (wheel, trackpad, drag), the column stays where it
-        // was put and goes back to the sung line a few seconds after it rests
-        property bool held: false
-        onMovementStarted: {
-            list.held = true
-            release.stop()
-        }
-        onMovementEnded: release.restart()
-        Timer {
-            id: release
-            interval: 3500
-            onTriggered: {
-                list.held = false
-                list.follow(true)
-            }
-        }
-        function resume() {
-            release.stop()
-            list.held = false
-            list.follow(true)
+        // scrolled by hand, the column stays where it was put a while
+        ScrollHold {
+            id: hold
+            objectName: "lyricsHold"
+            flickable: list
+            onReleased: list.follow(true)
         }
 
         function follow(animated: bool) {
             const index = Player.activeLyricIndex
-            if (index < 0 || list.held) {
+            if (index < 0 || hold.held) {
                 return
             }
             const item = list.itemAtIndex(index)
@@ -162,6 +148,8 @@ Item {
         Connections {
             target: Player
             function onActiveLyricIndexChanged() { list.follow(true) }
+            // other lyrics start from the top, wherever the last were scrolled
+            function onLyricsChanged() { hold.resume() }
         }
         Component.onCompleted: Qt.callLater(list.follow, false)
 
@@ -176,17 +164,7 @@ Item {
             required property string backing
             required property var backingSyllables
             readonly property bool active: !Player.lyricsSynchronized || Player.activeLyricIndex === index
-            /// an instrumental break: a timed line with no words
-            readonly property bool isBreak: Player.lyricsSynchronized && words.length === 0
-            readonly property bool sweeping: active && Player.lyricsSynchronized
             property bool highlighted: false
-
-            Binding {
-                target: clock
-                property: "breakShown"
-                value: true
-                when: line.active && line.isBreak
-            }
             property real glowStrength: active ? 1 : 0
 
             Behavior on glowStrength {
@@ -195,9 +173,8 @@ Item {
             }
 
             width: list.width - list.leftMargin - list.rightMargin
-            // from the text itself, so the pill keeps its size while the text fades
-            height: (line.isBreak ? dots.height : label.implicitHeight)
-                    + (backingText.visible ? body.spacing + backingText.implicitHeight : 0) + 16 + 28
+            // the text, with the pill's margin and its padding above and below
+            height: body.textHeight + 2 * (8 + 14)
 
             property real lag: 0
             transform: Translate { y: line.lag }
@@ -256,59 +233,31 @@ Item {
                 }
             }
 
-            Column {
+            LyricLineBody {
                 id: body
                 x: 24
                 y: 8 + 14
                 width: parent.width - 48
                 spacing: 6
+                words: line.words
+                syllables: line.syllables
+                backing: line.backing
+                backingSyllables: line.backingSyllables
+                startTimeMs: line.startTimeMs
+                endTimeMs: line.endTimeMs
+                sweeping: line.active && Player.lyricsSynchronized
+                positionMs: clock.positionMs
+                color: "white"
+                fontSize: 30
+                backingFontSize: 21
+                dotSize: 13
+                unsungAlpha: 0.45
+                backingUnsungAlpha: 0.35
                 opacity: line.active ? 1 : 0.28
 
                 Behavior on opacity {
                     enabled: !root.still
                     NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
-                }
-
-                BreakDots {
-                    id: dots
-                    visible: line.isBreak
-                    dot: 13
-                    color: "white"
-                    progress: line.active && line.endTimeMs > line.startTimeMs
-                              ? Math.max(0, Math.min(1, (clock.positionMs - line.startTimeMs) / (line.endTimeMs - line.startTimeMs)))
-                              : -1
-                }
-
-                SungText {
-                    id: label
-                    objectName: "lyricText"
-                    visible: !line.isBreak
-                    width: parent.width
-                    text: line.words.length > 0 ? line.words : "♪"
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 30
-                    font.weight: Font.Bold
-                    restColor: "white"
-                    unsungAlpha: 0.45
-                    syllables: line.syllables
-                    sweeping: line.sweeping
-                    positionMs: line.sweeping ? clock.positionMs : 0
-                }
-
-                // the backing vocals, smaller, under the line
-                SungText {
-                    id: backingText
-                    visible: line.backing.length > 0 && Player.lyricsSynchronized
-                    width: parent.width
-                    text: line.backing
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 21
-                    font.weight: Font.DemiBold
-                    restColor: "white"
-                    unsungAlpha: 0.35
-                    syllables: line.backingSyllables
-                    sweeping: line.sweeping
-                    positionMs: line.sweeping ? clock.positionMs : 0
                 }
 
                 layer.enabled: line.glowStrength > 0.01
@@ -337,7 +286,7 @@ Item {
                     line.highlighted = true
                     flash.restart()
                     Player.seekToLyricLine(line.index)
-                    list.resume()
+                    hold.resume()
                 }
             }
         }

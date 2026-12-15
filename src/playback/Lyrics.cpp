@@ -132,6 +132,14 @@ std::optional<Lyrics> Lyrics::fromJson(const QByteArray &json)
         }
         return words;
     };
+    // a sweep runs left to right: a line written even partly right to left
+    // would be swept from the wrong end, so it is shown whole instead
+    const auto rightToLeft = [](const QString &text) {
+        return std::any_of(text.cbegin(), text.cend(), [](QChar c) {
+            const QChar::Direction direction = c.direction();
+            return direction == QChar::DirR || direction == QChar::DirAL;
+        });
+    };
     for (const QJsonValue &value : object.value(QStringLiteral("lines")).toArray()) {
         const QJsonObject line = value.toObject();
         LyricLine lyric{
@@ -146,6 +154,12 @@ std::optional<Lyrics> Lyrics::fromJson(const QByteArray &json)
                 lyric.words = sung;
             }
             lyric.backingSyllables = timedWords(line.value(QStringLiteral("backing")).toArray(), lyric.backing);
+            if (rightToLeft(lyric.words)) {
+                lyric.syllables.clear();
+            }
+            if (rightToLeft(lyric.backing)) {
+                lyric.backingSyllables.clear();
+            }
         }
         lyrics.lines.append(lyric);
     }

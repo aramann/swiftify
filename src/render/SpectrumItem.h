@@ -22,6 +22,7 @@
 #include "render/SpectrumStyle.h"
 
 #include <QElapsedTimer>
+#include <QPointer>
 
 #include <array>
 #include <QQuickItem>
@@ -29,6 +30,8 @@
 #include <QtQml/qqmlregistration.h>
 
 namespace swiftify {
+
+class WindowSight;
 
 /// every visualizer in the app (SpectrumLayerRenderer + SpectrumBarsLayer):
 /// bars with their glow in one draw, and the halo or wave behind them as one
@@ -190,7 +193,8 @@ private:
     QElapsedTimer m_frameClock;
     bool m_frameClockRunning = false;
     QMetaObject::Connection m_frameConnection;
-    bool m_ticking = false;
+    /// whether anything of its window is seen, to draw only then
+    QPointer<WindowSight> m_sight;
     qreal m_contentOpacity = 1;
     QVariantAnimation m_opacityAnimation;
     bool m_configured = false;

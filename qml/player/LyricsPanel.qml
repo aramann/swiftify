@@ -56,7 +56,7 @@ Item {
 
     LyricsClock {
         id: clock
-        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible && !root.suspended
+        running: Player.activeLyricMoves && root.visible && !root.suspended
     }
 
     ListView {
@@ -80,31 +80,17 @@ Item {
         ScrollBar.vertical: StyledScrollBar {}
         OverscrollStretch { target: list }
 
-        // scrolled by hand (wheel, trackpad, drag), the column stays where it
-        // was put and goes back to the sung line a few seconds after it rests
-        property bool held: false
-        onMovementStarted: {
-            list.held = true
-            release.stop()
-        }
-        onMovementEnded: release.restart()
-        Timer {
-            id: release
-            interval: 3500
-            onTriggered: {
-                list.held = false
-                list.follow(true)
-            }
-        }
-        function resume() {
-            release.stop()
-            list.held = false
-            list.follow(true)
+        // scrolled by hand, the column stays where it was put a while
+        ScrollHold {
+            id: hold
+            objectName: "lyricsHold"
+            flickable: list
+            onReleased: list.follow(true)
         }
 
         function follow(animated: bool) {
             const index = Player.activeLyricIndex
-            if (index < 0 || root.suspended || list.held) {
+            if (index < 0 || root.suspended || hold.held) {
                 return
             }
             const item = list.itemAtIndex(index)
@@ -142,6 +128,8 @@ Item {
         Connections {
             target: Player
             function onActiveLyricIndexChanged() { list.follow(true) }
+            // other lyrics start from the top, wherever the last were scrolled
+            function onLyricsChanged() { hold.resume() }
         }
         Connections {
             target: root
@@ -159,19 +147,9 @@ Item {
             required property string backing
             required property var backingSyllables
             readonly property bool active: !Player.lyricsSynchronized || Player.activeLyricIndex === index
-            /// an instrumental break: a timed line with no words
-            readonly property bool isBreak: Player.lyricsSynchronized && words.length === 0
-            readonly property bool sweeping: active && Player.lyricsSynchronized && !root.suspended
-
-            Binding {
-                target: clock
-                property: "breakShown"
-                value: true
-                when: line.active && line.isBreak && !root.suspended && !root.still
-            }
 
             width: list.width - list.leftMargin - list.rightMargin
-            height: body.implicitHeight
+            height: body.textHeight
 
             property real lag: 0
             transform: Translate { y: line.lag }
@@ -191,11 +169,20 @@ Item {
             }
 
 
-            Column {
+            LyricLineBody {
                 id: body
                 width: parent.width
                 transformOrigin: Item.TopLeft
                 spacing: 4
+                words: line.words
+                syllables: line.syllables
+                backing: line.backing
+                backingSyllables: line.backingSyllables
+                startTimeMs: line.startTimeMs
+                endTimeMs: line.endTimeMs
+                sweeping: line.active && Player.lyricsSynchronized && !root.suspended
+                positionMs: clock.positionMs
+                color: root.scheme.onSurface
                 // the sung line grows on a spring, or with reduced motion on
                 // the plain ease out the column scrolls with
                 property real springing: line.active ? 1 : 19 / 22
@@ -215,43 +202,6 @@ Item {
                     enabled: !root.suspended && !root.still
                     NumberAnimation { duration: Appearance.duration(280); easing.type: Easing.InOutQuad }
                 }
-
-                BreakDots {
-                    visible: line.isBreak
-                    dot: 9
-                    color: root.scheme.onSurface
-                    progress: line.active && line.endTimeMs > line.startTimeMs
-                              ? Math.max(0, Math.min(1, (clock.positionMs - line.startTimeMs) / (line.endTimeMs - line.startTimeMs)))
-                              : -1
-                }
-
-                SungText {
-                    visible: !line.isBreak
-                    width: parent.width
-                    text: line.words.length > 0 ? line.words : "♪"
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 22
-                    font.weight: Font.Bold
-                    restColor: root.scheme.onSurface
-                    syllables: line.syllables
-                    sweeping: line.sweeping
-                    positionMs: line.sweeping ? clock.positionMs : 0
-                }
-
-                // the backing vocals, smaller, under the line
-                SungText {
-                    visible: line.backing.length > 0 && Player.lyricsSynchronized
-                    width: parent.width
-                    text: line.backing
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
-                    restColor: root.scheme.onSurface
-                    unsungAlpha: 0.3
-                    syllables: line.backingSyllables
-                    sweeping: line.sweeping
-                    positionMs: line.sweeping ? clock.positionMs : 0
-                }
             }
 
             MouseArea {
@@ -260,7 +210,7 @@ Item {
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: {
                     Player.seekToLyricLine(line.index)
-                    list.resume()
+                    hold.resume()
                 }
             }
         }

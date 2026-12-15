@@ -86,12 +86,6 @@ WindowSight *WindowSight::of(QWindow *window)
     return new WindowSight(window);
 }
 
-bool WindowSight::isSeen(QWindow *window)
-{
-    const WindowSight *sight = of(window);
-    return !sight || sight->isSeen();
-}
-
 bool WindowSight::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_window && event->type() == QEvent::Expose) {

@@ -28,7 +28,6 @@
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QObject>
-#include <QElapsedTimer>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -86,6 +85,9 @@ class PlaybackController : public QObject {
     Q_PROPERTY(bool loadingLyrics READ isLoadingLyrics NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(QString lyricsMessage READ lyricsMessage NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(int activeLyricIndex READ activeLyricIndex NOTIFY activeLyricIndexChanged FINAL)
+    /// the sung line moves within itself as the song goes: its words are timed
+    /// one by one, or it is an instrumental break whose dots fill
+    Q_PROPERTY(bool activeLyricMoves READ activeLyricMoves NOTIFY activeLyricMovesChanged FINAL)
 
     Q_PROPERTY(bool showingLyrics READ isShowingLyrics WRITE setShowingLyrics NOTIFY panelsChanged FINAL)
     Q_PROPERTY(bool showingQueue READ isShowingQueue WRITE setShowingQueue NOTIFY panelsChanged FINAL)
@@ -153,6 +155,11 @@ public:
     bool isLoadingLyrics() const { return m_loadingLyrics; }
     QString lyricsMessage() const { return m_lyricsMessage; }
     int activeLyricIndex() const { return m_activeLyricIndex; }
+    bool activeLyricMoves() const { return m_activeLyricMoves; }
+    /// where the song is as heard, in ms: the core's own place for it, which
+    /// it carries on between the player's reports, moved by the lyrics offset
+    /// for an output that plays late. what lights the lyrics, line and word
+    Q_INVOKABLE qint64 heardPositionMs() const;
 
     bool isShowingLyrics() const { return m_showingLyrics; }
     bool isShowingQueue() const { return m_showingQueue; }
@@ -238,6 +245,7 @@ signals:
     void queueChanged();
     void lyricsChanged();
     void activeLyricIndexChanged();
+    void activeLyricMovesChanged();
     void panelsChanged();
     void sleepTimerChanged();
     void analysisActiveChanged();
@@ -265,6 +273,7 @@ private:
     void loadLyrics(const Song &song);
     void clearLyrics();
     void updateActiveLyricLine();
+    void lyricLineDue();
     void sleepTimerTick();
     void updatePlaybackWorkers();
     void rebuildShuffledQueue(const std::optional<Song> &startingWith);
@@ -363,6 +372,7 @@ private:
     bool m_loadingLyrics = false;
     QString m_lyricsMessage;
     int m_activeLyricIndex = -1;
+    bool m_activeLyricMoves = false;
     bool m_showingLyrics = true;
     bool m_showingQueue = false;
 
@@ -371,8 +381,8 @@ private:
     /// times a second, and a line lit up to a quarter second late begins with
     /// its first word already half sung
     QTimer m_lyricLineTimer;
-    /// since the position was last read, to tell where the song is in between
-    QElapsedTimer m_positionClock;
+    /// where the song was heard when it was set
+    qint64 m_lyricLineArmedAtMs = 0;
     QDateTime m_sleepTimerDeadline;
     double m_sleepTimerDurationSeconds = 0;
     double m_volumeBeforeSleepTimer = -1;

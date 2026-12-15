@@ -48,8 +48,10 @@ namespace swiftify {
 /// again as soon as it does not.
 ///
 /// one window may yet show through another that looks covering (a terminal
-/// with a see-through background), so being unseen should make what moves
-/// go quiet, stepping rather than gliding, rather than stand still.
+/// with a see-through background), so being unseen makes what moves go
+/// quiet rather than stand still: what tells the song (the sung line, the
+/// seek bar) steps with the player's reports instead of gliding, and what
+/// only decorates (shapes that turn, the visualizer, a marquee) rests.
 /// SWIFTIFY_NO_COVER_CHECK=1 leaves it to what qt and macos know.
 class WindowSight : public QObject {
     Q_OBJECT
@@ -57,8 +59,6 @@ class WindowSight : public QObject {
 public:
     /// the one for `window`, made on first use and gone with it
     static WindowSight *of(QWindow *window);
-    /// true without a window: an item not yet in a window is not held back
-    static bool isSeen(QWindow *window);
 
     bool isSeen() const { return m_seen; }
 

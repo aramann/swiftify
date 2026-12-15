@@ -593,6 +593,24 @@ private slots:
         QCOMPARE(spotify->lines.at(0).endTimeMs, 4'000u);
         QCOMPARE(spotify->lines.at(1).endTimeMs, 9'000u);
 
+        // timed word by word: the line is the words joined, each knowing its
+        // place in it; a line written right to left is shown whole
+        const auto worded = Lyrics::fromJson(R"({"syncType":"lineSynced","wordSynced":true,"lines":[
+            {"startTimeMs":1000,"endTimeMs":3000,"words":"","syllables":[
+                {"text":"Eve","startTimeMs":1000,"endTimeMs":1200},
+                {"text":"ry","startTimeMs":1200,"endTimeMs":1400,"joined":true},
+                {"text":"day","startTimeMs":1400,"endTimeMs":2000}]},
+            {"startTimeMs":3000,"endTimeMs":5000,"words":"","syllables":[
+                {"text":"\u05e9\u05dc\u05d5\u05dd","startTimeMs":3000,"endTimeMs":4000}]}]})");
+        QVERIFY(worded);
+        QVERIFY(worded->wordSynchronized);
+        QCOMPARE(worded->lines.at(0).words, QStringLiteral("Every day"));
+        QCOMPARE(worded->lines.at(0).syllables.size(), 3);
+        QCOMPARE(worded->lines.at(0).syllables.at(2).from, 6);
+        QCOMPARE(worded->lines.at(0).syllables.at(2).length, 3);
+        QCOMPARE(worded->lines.at(1).words.size(), 4);
+        QVERIFY(worded->lines.at(1).syllables.isEmpty());
+
         // without times, the lines are there to read along
         const auto plain = Lyrics::fromLrc(QStringLiteral("first line\nsecond line\n"));
         QVERIFY(plain);

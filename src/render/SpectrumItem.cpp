@@ -19,12 +19,10 @@
 #include "render/SpectrumItem.h"
 
 #include "app/Settings.h"
-#include "motion/FrameTicker.h"
 #include "render/SpectrumSource.h"
 #include "system/WindowSight.h"
 #include "theme/PlayerStyle.h"
 
-#include <QGuiApplication>
 #include <QQuickWindow>
 #include <QSGFlatColorMaterial>
 #include <QSGGeometryNode>
@@ -255,14 +253,6 @@ SpectrumItem::SpectrumItem(QQuickItem *parent)
             update();
         });
     }
-    // a window left behind another app's still shows, and macos keeps
-    // promotion at 120 hz for as long as it asks for every frame
-    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this] {
-        if (m_frameConnection || m_ticking) {
-            stopFrames();
-            ensureFrames();
-        }
-    });
     rebuildStyle();
 }
 
@@ -509,19 +499,8 @@ bool SpectrumItem::wantsFrames() const
 
 void SpectrumItem::ensureFrames()
 {
-    // and only while something of the window is seen
-    if (m_suspended || !isVisible() || !window() || !WindowSight::isSeen(window()) || !wantsFrames()) {
-        return;
-    }
-    // in the background it moves on the shared 30 hz ticker rather than with
-    // every frame the display shows
-    if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
-        if (!m_ticking) {
-            m_frameClockRunning = false;
-            m_ticking = true;
-            connect(FrameTicker::instance(), &FrameTicker::tick, this, &SpectrumItem::onFrame);
-            FrameTicker::instance()->subscribe(this);
-        }
+    // and only while something of the window is seen (WindowSight)
+    if (m_suspended || !isVisible() || !window() || (m_sight && !m_sight->isSeen()) || !wantsFrames()) {
         return;
     }
     if (!m_frameConnection) {
@@ -535,17 +514,12 @@ void SpectrumItem::stopFrames()
 {
     disconnect(m_frameConnection);
     m_frameConnection = {};
-    if (m_ticking) {
-        m_ticking = false;
-        disconnect(FrameTicker::instance(), &FrameTicker::tick, this, &SpectrumItem::onFrame);
-        FrameTicker::instance()->unsubscribe(this);
-    }
     m_frameClockRunning = false;
 }
 
 void SpectrumItem::onFrame()
 {
-    if (m_suspended || !isVisible() || !window() || !WindowSight::isSeen(window()) || !wantsFrames()) {
+    if (m_suspended || !isVisible() || !window() || (m_sight && !m_sight->isSeen()) || !wantsFrames()) {
         stopFrames();
         return;
     }
@@ -602,6 +576,13 @@ void SpectrumItem::itemChange(ItemChange change, const ItemChangeData &value)
 {
     if (change == ItemSceneChange) {
         stopFrames();
+        if (m_sight) {
+            disconnect(m_sight, nullptr, this, nullptr);
+        }
+        m_sight = WindowSight::of(value.window);
+        if (m_sight) {
+            connect(m_sight, &WindowSight::seenChanged, this, &SpectrumItem::ensureFrames);
+        }
     }
     if (change == ItemVisibleHasChanged && value.boolValue) {
         retarget();

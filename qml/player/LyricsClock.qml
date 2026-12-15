@@ -20,49 +20,34 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Swiftify
 
-// where the song is as heard, for lyrics timed by the word. the player
-// reports its place four times a second; while `running`, the clock carries
-// it on with every frame in between, so a word's sweep moves smoothly. at
-// rest, or with nothing of the window seen (WindowSight), it just follows the
-// reports. the offset from settings moves it for an output that plays late.
+// where the song is as heard, for what moves within the sung line: its words
+// lit one by one, a break's dots filling. the player knows (heardPositionMs,
+// the core's own place, moved by the lyrics offset); while `running` the clock
+// reads it every frame, so a sweep glides, and otherwise, or with nothing of
+// the window seen (WindowSight), with each of the player's reports.
 Item {
     id: clock
 
     property bool running: false
-    /// a line's instrumental break is being played, and its dots fill
-    property bool breakShown: false
+    /// in ms; the clock's own to set
     property real positionMs: 0
 
-    property real anchorMs: 0
-    property double anchorAt: 0
+    function read() { positionMs = Player.heardPositionMs() }
 
     visible: false
+    Component.onCompleted: read()
 
-    function sync() {
-        anchorMs = Player.livePositionMs
-        anchorAt = Date.now()
-        tick()
+    FrameAnimation {
+        running: clock.running && Player.playing && clock.WindowSight.seen
+        onTriggered: clock.read()
     }
-    function tick() {
-        const ms = frames.running ? anchorMs + (Date.now() - anchorAt) : Player.livePositionMs
-        positionMs = Math.max(0, ms + Settings.lyricsOffsetMs)
-    }
-
-    Component.onCompleted: sync()
     Connections {
         target: Player
-        function onLivePositionChanged() { clock.sync() }
-        function onPlayingChanged() { clock.sync() }
+        function onLivePositionChanged() { clock.read() }
+        function onPlayingChanged() { clock.read() }
     }
     Connections {
         target: Settings
-        function onLyricsOffsetMsChanged() { clock.tick() }
-    }
-
-    FrameAnimation {
-        id: frames
-        running: (clock.running || clock.breakShown) && Player.playing && clock.WindowSight.seen
-        onRunningChanged: clock.sync()
-        onTriggered: clock.tick()
+        function onLyricsOffsetMsChanged() { clock.read() }
     }
 }

@@ -39,6 +39,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace swiftify {
@@ -81,7 +82,7 @@ PlaybackController::PlaybackController(PlaybackCore *core, SpotifySession *sessi
     m_sleepTimer.setInterval(250);
     m_lyricLineTimer.setSingleShot(true);
     m_lyricLineTimer.setTimerType(Qt::PreciseTimer);
-    connect(&m_lyricLineTimer, &QTimer::timeout, this, &PlaybackController::updateActiveLyricLine);
+    connect(&m_lyricLineTimer, &QTimer::timeout, this, &PlaybackController::lyricLineDue);
     connect(&m_sleepTimer, &QTimer::timeout, this, &PlaybackController::sleepTimerTick);
 
     const double storedVolume = std::clamp(m_settings->value(kVolumeKey, 0.75).toDouble(), 0.0, 1.0);
@@ -303,7 +304,6 @@ void PlaybackController::setPlaying(bool playing)
         return;
     }
     m_playing = playing;
-    m_positionClock.restart();
     emit playingChanged();
     updatePlaybackWorkers();
     updateActiveLyricLine();
@@ -325,7 +325,6 @@ void PlaybackController::setLivePosition(quint32 positionMs)
     const bool couldRestart = m_livePositionMs > kRestartThresholdMs;
     const bool liveChanged = m_livePositionMs != positionMs;
     m_livePositionMs = positionMs;
-    m_positionClock.restart();
     if (liveChanged) {
         emit livePositionChanged();
     }
@@ -1340,8 +1339,14 @@ void PlaybackController::updatePlaybackWorkers()
         if (!m_pollTimer.isActive()) {
             m_pollTimer.start();
         }
-    } else {
+    } else if (m_pollTimer.isActive()) {
         m_pollTimer.stop();
+        // a last read as it stops, so the place it rests at is where the song
+        // stopped rather than up to a poll before it; unless the core already
+        // holds another song than the one shown
+        if (m_currentSong && !m_playbackNeedsLoad) {
+            syncPositionAndDuration();
+        }
     }
 
     const bool analyse = m_visualizersEnabled && m_playing && m_presentationActive;
@@ -1498,7 +1503,6 @@ QCoro::Task<> PlaybackController::runLoadLyrics(Song song, CancelToken token)
             {QStringLiteral("cacheDir"), QDir(paths::cacheDirectory()).filePath(QStringLiteral("lyrics"))},
             {QStringLiteral("spicyKey"), m_settings->spicyLyricsKey()},
         };
-        bool failed = false;
         try {
             lyrics = Lyrics::fromJson(
                 (co_await m_core->findLyricsJson(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))))
@@ -1506,16 +1510,6 @@ QCoro::Task<> PlaybackController::runLoadLyrics(Song song, CancelToken token)
         } catch (const Cancelled &) {
             co_return;
         } catch (const SpotifyError &) {
-            failed = true;
-        }
-        // the search itself failed: spotify's own lyrics, as before
-        if (failed) {
-            try {
-                lyrics = Lyrics::fromJson((co_await m_core->lyricsJson(song.uri)).toUtf8());
-            } catch (const Cancelled &) {
-                co_return;
-            } catch (const SpotifyError &) {
-            }
         }
     }
     if (isCancelled(token) || !isCurrent(song)) {
@@ -1544,24 +1538,43 @@ QVariantList PlaybackController::lyricsLinks() const
     return links;
 }
 
+qint64 PlaybackController::heardPositionMs() const
+{
+    // while it plays the core knows the place between reads (and stops it
+    // there if the player stalls); stopped, the last read is where it rests
+    const qint64 now = m_playing && m_currentSong ? qint64(m_core->playbackPositionMs()) : qint64(m_livePositionMs);
+    return std::max<qint64>(0, now + m_settings->lyricsOffsetMs());
+}
+
 void PlaybackController::updateActiveLyricLine()
 {
-    // where the song is now, carried on from the last read while it plays,
-    // and lit as heard: the offset moves the lyrics for an output that plays late
-    const qint64 since = m_playing && m_positionClock.isValid() ? std::min<qint64>(m_positionClock.elapsed(), 1000) : 0;
-    const qint64 heard = std::max<qint64>(0, qint64(m_livePositionMs) + since + m_settings->lyricsOffsetMs());
+    const qint64 heard = heardPositionMs();
     const int index = m_lyrics ? m_lyrics->lineIndex(quint32(heard)) : -1;
     if (index != m_activeLyricIndex) {
         m_activeLyricIndex = index;
         emit activeLyricIndexChanged();
     }
-    // wake right as the next line starts rather than at the next read
+    const LyricLine *line = index >= 0 ? &m_lyrics->lines.at(index) : nullptr;
+    const bool moves = line && (!line->syllables.isEmpty() || line->words.isEmpty());
+    if (moves != m_activeLyricMoves) {
+        m_activeLyricMoves = moves;
+        emit activeLyricMovesChanged();
+    }
+    // wake as the next line starts rather than at the next read. one woken a
+    // moment early finds the line not yet begun and sleeps the rest
     m_lyricLineTimer.stop();
     if (m_playing && m_lyrics && m_lyrics->synchronized && index + 1 < m_lyrics->lines.size()) {
         const qint64 next = qint64(m_lyrics->lines.at(index + 1).startTimeMs) - heard;
-        if (next >= 0 && next < 1000) {
-            m_lyricLineTimer.start(int(next) + 2);
-        }
+        m_lyricLineArmedAtMs = heard;
+        m_lyricLineTimer.start(int(std::clamp<qint64>(next, 0, std::numeric_limits<int>::max())));
+    }
+}
+
+void PlaybackController::lyricLineDue()
+{
+    // a player stalled since has not moved: its next read sets this going again
+    if (heardPositionMs() > m_lyricLineArmedAtMs) {
+        updateActiveLyricLine();
     }
 }
 

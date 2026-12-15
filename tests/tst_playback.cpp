@@ -1006,6 +1006,48 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(rig.player.activeLyricIndex(), 1, 2000);
     }
 
+    /// the lyrics go by where the song is heard: the core's own place for it
+    /// while it plays, moved by the offset once; stopped, where it stopped,
+    /// read as it stopped rather than at the last poll
+    void lyricsGoByWhereTheSongIsHeard()
+    {
+        Rig rig;
+        Song song = makeSong(QStringLiteral("sung"));
+        song.uri = QUrl::fromLocalFile(rig.directory.filePath(QStringLiteral("sung.flac"))).toString();
+        QFile lyrics(rig.directory.filePath(QStringLiteral("sung.lrc")));
+        QVERIFY(lyrics.open(QIODevice::WriteOnly));
+        lyrics.write("[00:01.00]one\n[00:05.00]\n[00:09.00]three\n");
+        lyrics.close();
+        rig.player.play(song, {song});
+        rig.finishLoading();
+        rig.core.duration = 200'000;
+        rig.core.position = 2'000;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.player.activeLyricIndex(), 0, 2000);
+        // a line read whole has nothing moving within it
+        QVERIFY(!rig.player.activeLyricMoves());
+        // straight from the core, not the last poll
+        rig.core.position = 2'300;
+        QCOMPARE(rig.player.heardPositionMs(), 2'300);
+        rig.settings.setLyricsOffsetMs(500);
+        QCOMPARE(rig.player.heardPositionMs(), 2'800);
+        rig.settings.setLyricsOffsetMs(0);
+
+        // an instrumental break: its dots fill as it plays
+        rig.core.position = 6'000;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.player.activeLyricIndex(), 1, 2000);
+        QVERIFY(rig.player.activeLyricMoves());
+
+        // paused between polls: it rests where it stopped
+        rig.core.position = 6'200;
+        rig.player.pause();
+        rig.settle();
+        QVERIFY(!rig.player.isPlaying());
+        QCOMPARE(rig.player.livePositionMs(), 6'200u);
+        rig.core.position = 9'500;
+        QCOMPARE(rig.player.heardPositionMs(), 6'200);
+        QCOMPARE(rig.player.activeLyricIndex(), 1);
+    }
+
     void missingLyricsShowThePhrase()
     {
         Rig rig;
@@ -1041,9 +1083,9 @@ private slots:
         QCOMPARE(rig.player.currentSong().name, QStringLiteral("Loading Test"));
         QVERIFY(rig.player.isLoading());
         QVERIFY(!rig.player.isPlaying());
-        QVERIFY(!rig.player.isLoadingLyrics() || !rig.core.take(QStringLiteral("lyrics")));
+        QVERIFY(!rig.player.isLoadingLyrics() || !rig.core.take(QStringLiteral("findLyrics")));
         for (const QString &call : {QStringLiteral("playTrack"), QStringLiteral("playFile"),
-                                    QStringLiteral("connect"), QStringLiteral("lyrics")}) {
+                                    QStringLiteral("connect"), QStringLiteral("findLyrics")}) {
             QVERIFY2(!rig.core.take(call), qPrintable(call));
         }
 

@@ -1000,11 +1000,6 @@ quint64 SoloistCore::generation() const
     return m_fallback->generation();
 }
 
-QCoro::Task<QString> SoloistCore::lyricsJson(QString spotifyUri)
-{
-    co_return co_await m_fallback->lyricsJson(spotifyUri);
-}
-
 QCoro::Task<QString> SoloistCore::findLyricsJson(QString request)
 {
     co_return co_await m_fallback->findLyricsJson(request);

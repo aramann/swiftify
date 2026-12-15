@@ -456,12 +456,6 @@ async_call!(
     }
 );
 async_call!(
-    /// completes with the lyrics as json.
-    swiftify_core_lyrics_json(spotify_uri) => |core| {
-        core.lyrics_json(spotify_uri).await
-    }
-);
-async_call!(
     /// completes with lyrics timed by the word where any catalog has them, as
     /// json, or an empty string (lyrics/mod.rs).
     swiftify_core_find_lyrics_json(request) => |core| {
@@ -767,7 +761,7 @@ mod tests {
     #[test]
     fn a_missing_argument_completes_instead_of_crashing() {
         let core = swiftify_core_new();
-        unsafe { swiftify_core_lyrics_json(core, 3, ptr::null()) };
+        unsafe { swiftify_core_find_lyrics_json(core, 3, ptr::null()) };
 
         let (request_id, ok, _) = wait_for_completion(core);
         assert_eq!(request_id, 3);
