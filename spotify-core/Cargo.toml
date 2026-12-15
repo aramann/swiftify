@@ -32,6 +32,10 @@ anyhow = "1"
 base64 = "0.22"
 flate2 = "1"
 sha1 = "0.10"
+# soloist logged in with the session's login (zeroconf.rs): the proof of
+# holding a key the code for it is asked for with (dpop, es256)
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+rand = "0.9"
 # apple music's ttml, which binilyrics and unison serve
 roxmltree = "0.21"
 swift-bridge = { version = "=0.1.59", features = ["async"], optional = true }

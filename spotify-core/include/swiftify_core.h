@@ -96,6 +96,10 @@ void swiftify_core_playlist_json(const SwiftifyCore *core, uint64_t request_id,
  * /v1/artists/{id}/top-tracks response. */
 void swiftify_core_artist_top_tracks_json(const SwiftifyCore *core, uint64_t request_id,
                                           const char *artist_uri);
+/* logs spotify soloist in as the session's user, as a spotify app does over
+ * zeroconf: auth_info is what soloist's getInfo gave. completes with the
+ * fields of the addUser to send it, as json: userName, blob, tokenType. */
+void swiftify_core_soloist_add_user(const SwiftifyCore *core, uint64_t request_id, const char *auth_info);
 /* plays a music file of the person's own from anywhere on disk: mp3, flac,
  * ogg vorbis, wav, aiff, or aac or apple lossless in an m4a. */
 void swiftify_core_play_file(const SwiftifyCore *core, uint64_t request_id, const char *path);

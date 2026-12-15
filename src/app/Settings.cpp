@@ -147,6 +147,7 @@ void Settings::load()
         m_songCacheMegabytes = cache == 500 || cache == 2000 ? cache : 1000;
     }
     m_normalizeVolume = stored<bool>(m_store, "normalizeVolume", m_normalizeVolume);
+    m_soloistEnabled = stored<bool>(m_store, "soloistEnabled", m_soloistEnabled);
     m_crossfadeEnabled = stored<bool>(m_store, "crossfadeEnabled", m_crossfadeEnabled);
     m_crossfadeDurationSeconds = std::clamp(
         stored<int>(m_store, "crossfadeDurationSeconds", m_crossfadeDurationSeconds), 1, 12);
@@ -336,6 +337,16 @@ void Settings::setNormalizeVolume(bool value)
     m_normalizeVolume = value;
     m_store.setValue(QStringLiteral("normalizeVolume"), value);
     emit normalizeVolumeChanged();
+}
+
+void Settings::setSoloistEnabled(bool value)
+{
+    if (m_soloistEnabled == value) {
+        return;
+    }
+    m_soloistEnabled = value;
+    m_store.setValue(QStringLiteral("soloistEnabled"), value);
+    emit soloistEnabledChanged();
 }
 
 void Settings::setSongCacheMegabytes(int megabytes)

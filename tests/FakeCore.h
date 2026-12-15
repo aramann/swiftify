@@ -140,6 +140,10 @@ public:
     QCoro::Task<QString> findLyricsJson(QString request) override { co_return co_await await(QStringLiteral("findLyrics"), request); }
     QCoro::Task<QString> playlistJson(QString uri) override { co_return co_await await(QStringLiteral("playlist"), uri); }
     QCoro::Task<QString> artistTopTracksJson(QString uri) override { co_return co_await await(QStringLiteral("topTracks"), uri); }
+    QCoro::Task<QString> soloistAddUserJson(QString authInfo) override
+    {
+        co_return co_await await(QStringLiteral("soloistAddUser"), authInfo);
+    }
 
     void play() override
     {

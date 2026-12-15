@@ -44,6 +44,7 @@
 #ifdef SWIFTIFY_HAS_SOLOIST
 #include "soloist/SoloistCore.h"
 #endif
+#include "soloist/SoloistSetup.h"
 #if defined(SWIFTIFY_HAS_DBUS) && defined(Q_OS_LINUX)
 #include "system/dbus/Mpris.h"
 #include "system/dbus/SleepMonitor.h"
@@ -307,15 +308,18 @@ int main(int argc, char *argv[])
     QNetworkAccessManager network;
     RustCore rustCore;
 #ifdef SWIFTIFY_HAS_SOLOIST
-    // spotify's songs through soloist when it is installed and has a key, with
-    // the rust core keeping the login, lyrics and local files
+    // spotify's songs through soloist once it is set up, with the rust core
+    // keeping the login, lyrics and local files, and playing everything
+    // until then. SWIFTIFY_PLAYBACK=librespot leaves soloist out altogether
     std::unique_ptr<SoloistCore> soloistCore;
-    if (auto soloist = SoloistCore::detect()) {
-        soloistCore = std::make_unique<SoloistCore>(&rustCore, std::move(*soloist));
+    if (qEnvironmentVariable("SWIFTIFY_PLAYBACK") != QLatin1StringView("librespot")) {
+        soloistCore = std::make_unique<SoloistCore>(&rustCore);
     }
     PlaybackCore &core = soloistCore ? static_cast<PlaybackCore &>(*soloistCore) : rustCore;
+    SoloistSetup soloist(soloistCore.get(), &settings, &network, nullptr);
 #else
     PlaybackCore &core = rustCore;
+    SoloistSetup soloist(nullptr, &settings, &network, nullptr);
 #endif
     // what playback connects with: the streaming quality, and how much of
     // what it streams is kept so a song played again needs no download

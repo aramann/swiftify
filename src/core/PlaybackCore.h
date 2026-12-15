@@ -69,6 +69,10 @@ public:
     /// an artist's top songs read through the session, shaped like the web
     /// api's top tracks response, which spotify took away
     virtual QCoro::Task<QString> artistTopTracksJson(QString artistUri) = 0;
+    /// the fields of the zeroconf addUser (json: userName, blob, tokenType)
+    /// that log spotify soloist in as the session's user; `authInfo` is what
+    /// its getInfo gave. throws SpotifyError
+    virtual QCoro::Task<QString> soloistAddUserJson(QString authInfo) = 0;
 
     virtual void play() = 0;
     virtual void pause() = 0;

@@ -18,7 +18,8 @@
 
 #include "soloist/SoloistCore.h"
 
-#include "app/Paths.h"
+#include "core/Async.h"
+#include "soloist/ListeningPorts.h"
 #include "spotify/SpotifyError.h"
 #ifdef SWIFTIFY_DESKTOP_INTEGRATION
 #include "soloist/SoloistAudioRoute.h"
@@ -30,16 +31,19 @@
 
 #include <swiftify_core.h>
 
+#include <QCoroNetworkReply>
 #include <QCoroSignal>
-#include <QCoreApplication>
+#include <QCoroTimer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QLoggingCategory>
+#include <QNetworkReply>
+#include <QPointer>
+#include <QRandomGenerator>
 #include <QScopeGuard>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <chrono>
@@ -75,6 +79,12 @@ constexpr qint64 kRouteDelayMs = 80;
 constexpr int kReplayAfterMs = 5'000;
 /// a position this close to the end is near it
 constexpr qint64 kNearEndMs = 3'000;
+/// how long a login handed to soloist gets to arrive
+constexpr int kPairTimeoutMs = 10'000;
+/// how long soloist's zeroconf server is looked for
+constexpr int kZeroconfSearchMs = 5'000;
+/// how long one request to it may take
+constexpr int kZeroconfTimeoutMs = 3'000;
 /// what of soloist's output is kept, to say why it stopped
 constexpr qsizetype kOutputTail = 4000;
 
@@ -89,10 +99,9 @@ qint64 nowMs()
 
 } // namespace
 
-SoloistCore::SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *parent)
+SoloistCore::SoloistCore(PlaybackCore *fallback, QObject *parent)
     : PlaybackCore(parent)
     , m_fallback(fallback)
-    , m_config(std::move(config))
     , m_liveBuffer(nullptr, &swiftify_live_buffer_free)
 {
     m_process.setProcessChannelMode(QProcess::MergedChannels);
@@ -112,7 +121,7 @@ SoloistCore::SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *
     }
     m_loopback = std::make_unique<SoloistLoopback>([this](const float *samples, qsizetype count) {
         // a file of the person's own reaches the analyser as it plays
-        if (!m_localActive) {
+        if (!m_fallbackPlays) {
             m_fallback->analyseLive(samples, count, m_heardGain);
         }
     });
@@ -136,6 +145,12 @@ SoloistCore::SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *
         const QString output = QString::fromUtf8(m_process.readAll());
         for (const QStringView line : QStringView(output).split(u'\n', Qt::SkipEmptyParts)) {
             qCDebug(lcSoloist).noquote() << line;
+            // what soloist says when spotify turns its key down; it runs on
+            // logged out
+            if (line.contains(QLatin1StringView("make sure --api-key is valid"))) {
+                m_keyRejected = true;
+                emit stateChanged();
+            }
         }
         m_processOutput = (m_processOutput + output).right(kOutputTail);
     });
@@ -150,11 +165,17 @@ SoloistCore::SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *
         m_loggedIn = false;
         m_active = false;
         m_status = Status::Idle;
+        if (m_stopping) {
+            // stopped on purpose, for another config or none
+            m_stopping = false;
+            emit stateChanged();
+            return;
+        }
         // exit code 10 is a build past its 90 days
+        m_expired = code == 10 && status == QProcess::NormalExit;
         const QString last = m_processOutput.trimmed().section(u'\n', -3);
-        m_failure = code == 10 && status == QProcess::NormalExit
-            ? QStringLiteral("This Soloist build has expired. Download a new one from developer.spotify.com.")
-            : QStringLiteral("Soloist stopped (exit code %1). %2").arg(code).arg(last);
+        m_failure = m_expired ? QStringLiteral("This Soloist build has expired, and a new one is on its way.")
+                              : QStringLiteral("Soloist stopped (exit code %1). %2").arg(code).arg(last);
         qCWarning(lcSoloist).noquote() << m_failure;
         emit stateChanged();
     });
@@ -194,9 +215,6 @@ SoloistCore::SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *
         }
     });
     connect(&m_socket, &QWebSocket::textMessageReceived, this, &SoloistCore::handleMessage);
-
-    // started at once, so the device is there to pair with before anything plays
-    QTimer::singleShot(0, this, &SoloistCore::startDaemon);
 }
 
 SoloistCore::~SoloistCore()
@@ -205,22 +223,9 @@ SoloistCore::~SoloistCore()
     // its thread reads this core, so it goes first
     m_loopback->stop();
 #endif
-    m_portWatch.stop();
     m_socket.disconnect(this);
-    m_socket.abort();
-    if (m_process.state() != QProcess::NotRunning) {
-        m_process.disconnect(this);
-#ifdef Q_OS_WIN
-        m_process.kill();
-        m_process.waitForFinished(1000);
-#else
-        m_process.terminate();
-        if (!m_process.waitForFinished(2000)) {
-            m_process.kill();
-            m_process.waitForFinished(1000);
-        }
-#endif
-    }
+    m_process.disconnect(this);
+    stopDaemon();
 #ifdef Q_OS_WIN
     if (m_job) {
         ::CloseHandle(m_job);
@@ -228,84 +233,57 @@ SoloistCore::~SoloistCore()
 #endif
 }
 
-std::optional<SoloistConfig> SoloistCore::detect()
+void SoloistCore::setConfig(std::optional<SoloistConfig> config)
 {
-    if (qEnvironmentVariable("SWIFTIFY_PLAYBACK") == QLatin1StringView("librespot")) {
-        return std::nullopt;
+    if (config == m_config) {
+        return;
     }
-
-    SoloistConfig config;
-    config.program = qEnvironmentVariable("SWIFTIFY_SOLOIST");
-    if (config.program.isEmpty()) {
-        config.program = QStandardPaths::findExecutable(QStringLiteral("soloist"));
+    const bool wasEngaged = engaged();
+    m_config = std::move(config);
+    // a new build waits for soloist's next start; anything else is soloist
+    // started again, or stopped
+    const auto sameButProgram = [](SoloistConfig a, SoloistConfig b) {
+        a.program = b.program;
+        return a == b;
+    };
+    const bool running = m_process.state() != QProcess::NotRunning;
+    if (running && m_config && m_started && sameButProgram(*m_config, *m_started)) {
+        emit stateChanged();
+        return;
     }
-    if (config.program.isEmpty()) {
-        // a launcher's PATH often leaves out ~/.local/bin, where soloist's
-        // guide installs it without sudo, and homebrew's bin on macos
-        const QStringList extraPaths{
-            QCoreApplication::applicationDirPath(),
-            QDir::homePath() + QStringLiteral("/.local/bin"),
-#ifdef Q_OS_MACOS
-            QStringLiteral("/opt/homebrew/bin"),
-            QStringLiteral("/usr/local/bin"),
-#elif defined(Q_OS_WIN)
-            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/soloist"),
-            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Programs/soloist"),
-#endif
-        };
-        config.program = QStandardPaths::findExecutable(QStringLiteral("soloist"), extraPaths);
+    if (wasEngaged && !m_config && !m_fallbackPlays) {
+        // what soloist played stops, and the rust core plays from here on
+        handToFallback();
     }
-    if (config.program.isEmpty()) {
-        qCInfo(lcSoloist) << "Soloist not found; playing through librespot";
-        return std::nullopt;
+    stopDaemon();
+    if (m_config) {
+        // started at once, so soloist is logged in before anything plays
+        startDaemon();
     }
-
-    config.apiKey = qEnvironmentVariable("SOLOIST_API_KEY").trimmed();
-    if (config.apiKey.isEmpty()) {
-        const QString configDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-        const QString dotConfig = QDir::homePath() + QStringLiteral("/.config");
-        const QStringList candidates{
-            configDir + QStringLiteral("/soloist/api-key"),
-            dotConfig + QStringLiteral("/soloist/api-key"),
-#ifdef Q_OS_WIN
-            configDir + QStringLiteral("/soloist/api-key.txt"),
-            dotConfig + QStringLiteral("/soloist/api-key.txt"),
-#endif
-        };
-        for (const QString &path : candidates) {
-            QFile file(path);
-            if (file.open(QIODevice::ReadOnly)) {
-                config.apiKey = QString::fromUtf8(file.readAll()).trimmed();
-                if (!config.apiKey.isEmpty()) {
-                    break;
-                }
-            }
-        }
-    }
-    if (config.apiKey.isEmpty()) {
-        qCWarning(lcSoloist) << "Soloist found, but no API key in SOLOIST_API_KEY or ~/.config/soloist/api-key;"
-                                " playing through librespot";
-        return std::nullopt;
-    }
-
-    config.dataDirectory = paths::dataDirectory() + QStringLiteral("/soloist");
-    return config;
+    emit stateChanged();
 }
 
 // --- the daemon -----------------------------------------------------------------
 
 void SoloistCore::startDaemon()
 {
-    if (m_process.state() != QProcess::NotRunning) {
+    if (!m_config || m_process.state() != QProcess::NotRunning) {
         return;
     }
+    const SoloistConfig &config = *m_config;
+    m_started = config;
+    ++m_daemonRuns;
+    m_pairing = false;
     m_failure.clear();
+    m_expired = false;
+    m_keyRejected = false;
+    m_pairingFailure.clear();
     m_processOutput.clear();
-    QDir().mkpath(m_config.dataDirectory);
+    QDir().mkpath(config.dataDirectory);
 #ifdef Q_OS_MACOS
     // macos has no PR_SET_PDEATHSIG; a soloist left behind by a killed
     // swiftify holds the data directory until it is stopped
-    if (QFile pidFile(m_config.dataDirectory + QStringLiteral("/soloist.pid")); pidFile.open(QIODevice::ReadOnly)) {
+    if (QFile pidFile(config.dataDirectory + QStringLiteral("/soloist.pid")); pidFile.open(QIODevice::ReadOnly)) {
         bool ok = false;
         const pid_t pid = pidFile.readAll().trimmed().toInt(&ok);
         char path[PROC_PIDPATHINFO_MAXSIZE]{};
@@ -333,24 +311,64 @@ void SoloistCore::startDaemon()
 #endif
     // the port soloist writes once its websocket is up; an old one would point
     // at a soloist long gone
-    QFile::remove(m_config.dataDirectory + QStringLiteral("/ws.port"));
-    QFile::remove(m_config.dataDirectory + QStringLiteral("/ws.addr"));
+    QFile::remove(config.dataDirectory + QStringLiteral("/ws.port"));
+    QFile::remove(config.dataDirectory + QStringLiteral("/ws.addr"));
 
     QStringList arguments{
-        QStringLiteral("--device-name"), m_config.deviceName,
-        QStringLiteral("--api-key"), m_config.apiKey,
-        QStringLiteral("--data-dir"), m_config.dataDirectory,
+        QStringLiteral("--device-name"), config.deviceName,
+        QStringLiteral("--data-dir"), config.dataDirectory,
         QStringLiteral("--ws"), QStringLiteral("127.0.0.1:0"),
         QStringLiteral("--initial-volume"), QString::number(soloistVolume()),
     };
+    if (!config.apiKey.isEmpty()) {
+        arguments << QStringLiteral("--api-key") << config.apiKey;
+    }
 #ifdef SWIFTIFY_DESKTOP_INTEGRATION
     if (m_routed) {
         arguments << QStringLiteral("--pipewire-device") << SoloistAudioRoute::sinkName();
     }
 #endif
-    qCInfo(lcSoloist).noquote() << "Starting" << m_config.program;
-    m_process.start(m_config.program, arguments);
+    qCInfo(lcSoloist).noquote() << "Starting" << config.program;
+    m_process.start(config.program, arguments);
     watchForSocket(true);
+}
+
+void SoloistCore::stopDaemon()
+{
+    m_portWatch.stop();
+    m_socket.abort();
+    m_socketOpen = false;
+    m_authKnown = false;
+    m_loggedIn = false;
+    m_started.reset();
+    m_failure.clear();
+    m_pairing = false;
+    m_expired = false;
+    m_keyRejected = false;
+    m_pairingFailure.clear();
+    if (m_process.state() == QProcess::NotRunning) {
+        return;
+    }
+    m_stopping = true;
+#ifdef Q_OS_WIN
+    m_process.kill();
+    m_process.waitForFinished(1000);
+#else
+    // soloist lets go of its data directory and its connect session
+    m_process.terminate();
+    if (!m_process.waitForFinished(2000)) {
+        m_process.kill();
+        m_process.waitForFinished(1000);
+    }
+#endif
+    m_stopping = false;
+}
+
+void SoloistCore::restart()
+{
+    stopDaemon();
+    startDaemon();
+    emit stateChanged();
 }
 
 void SoloistCore::watchForSocket(bool restartClock)
@@ -369,7 +387,11 @@ void SoloistCore::connectSocket()
         emit stateChanged();
         return;
     }
-    QFile file(m_config.dataDirectory + QStringLiteral("/ws.port"));
+    if (!m_started) {
+        m_portWatch.stop();
+        return;
+    }
+    QFile file(m_started->dataDirectory + QStringLiteral("/ws.port"));
     bool ok = false;
     const int port = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed().toInt(&ok) : 0;
     if (!ok || port <= 0) {
@@ -405,6 +427,8 @@ void SoloistCore::handleMessage(const QString &text)
             // the volume set while soloist waited for its login
             send(QStringLiteral("set_volume"), {{QStringLiteral("volume"), soloistVolume()}});
         }
+        // soloist waiting for a login gets one from the rust core's session
+        pairIfWaiting();
     } else if (type == QLatin1StringView("playback_state")) {
         applyPlaybackState(message);
     } else if (type == QLatin1StringView("track_changed")) {
@@ -467,12 +491,12 @@ void SoloistCore::followRemote()
         m_expectedUri = m_itemUri;
         m_expectedStarted = false;
         m_endAtMs = 0;
-        if (m_localActive) {
+        if (m_fallbackPlays) {
             try {
                 m_fallback->pause();
             } catch (const SpotifyError &) {
             }
-            m_localActive = false;
+            m_fallbackPlays = false;
             try {
                 m_fallback->setVolume(m_routed ? 1.0f : m_volume);
             } catch (const SpotifyError &) {
@@ -486,7 +510,7 @@ void SoloistCore::followRemote()
     }
     // a file of the person's own playing leaves soloist paused, which is
     // not a pause anyone pressed
-    if (m_localActive || !(m_status == Status::Playing || m_status == Status::Paused)) {
+    if (m_fallbackPlays || !(m_status == Status::Playing || m_status == Status::Paused)) {
         return;
     }
     const bool playing = m_status == Status::Playing;
@@ -536,7 +560,7 @@ Song SoloistCore::songFromItem() const
 
 bool SoloistCore::skipRemote(bool forward)
 {
-    if (!m_remote || m_localActive) {
+    if (!m_remote || m_fallbackPlays) {
         return false;
     }
     send(forward ? QStringLiteral("skip_next") : QStringLiteral("skip_prev"));
@@ -659,7 +683,7 @@ void SoloistCore::gate(bool closed)
     m_gated = closed;
     m_gatedAtMs = nowMs();
     try {
-        m_fallback->setVolume(closed ? 0.0f : (m_localActive ? m_volume : 1.0f));
+        m_fallback->setVolume(closed ? 0.0f : (m_fallbackPlays ? m_volume : 1.0f));
     } catch (const SpotifyError &) {
     }
 }
@@ -688,21 +712,176 @@ QCoro::Task<> SoloistCore::ensureReady(quint64 resets)
     }
     QElapsedTimer waited;
     waited.start();
-    while (!(m_socketOpen && m_authKnown)) {
+    // started, and logged in unless no login is on its way: one handed over
+    // takes a moment to arrive
+    while (!(m_socketOpen && m_authKnown && (m_loggedIn || !(m_pairing || canPair())))) {
         throwIfReset(resets);
         if (!m_failure.isEmpty()) {
             throw SpotifyError(SpotifyError::Kind::Core, m_failure);
         }
-        const qint64 remaining = kStartTimeoutMs - waited.elapsed();
+        if (m_keyRejected) {
+            break;
+        }
+        const qint64 remaining = kStartTimeoutMs + kPairTimeoutMs - waited.elapsed();
         if (remaining <= 0) {
+            if (m_socketOpen && m_authKnown) {
+                break;
+            }
             throw SpotifyError(SpotifyError::Kind::Core, QStringLiteral("Soloist did not start in time."));
         }
         co_await waitForChange(int(remaining));
     }
     throwIfReset(resets);
-    if (!m_loggedIn) {
-        throw SpotifyError(SpotifyError::Kind::Session, kPairingMessage.arg(m_config.deviceName));
+    if (m_keyRejected) {
+        throw SpotifyError(SpotifyError::Kind::Session,
+                           QStringLiteral("Spotify didn't accept Soloist's API key. Check it in Settings, under Playback."));
     }
+    if (!m_loggedIn) {
+        const QString why = m_pairingFailure.isEmpty() ? QString() : m_pairingFailure + u' ';
+        throw SpotifyError(SpotifyError::Kind::Session, why + kPairingMessage.arg(m_config->deviceName));
+    }
+}
+
+// --- logging soloist in ------------------------------------------------------------
+
+void SoloistCore::sessionConnected()
+{
+    // a session that couldn't log soloist in before may now
+    m_pairedRun = 0;
+    pairIfWaiting();
+    emit stateChanged();
+}
+
+bool SoloistCore::canPair() const
+{
+    return m_fallback->sessionIsValid() && m_pairedRun != m_daemonRuns && m_process.state() != QProcess::NotRunning;
+}
+
+void SoloistCore::pairIfWaiting()
+{
+    if (!m_socketOpen || !m_authKnown || m_loggedIn || m_pairing || m_keyRejected || !canPair()) {
+        return;
+    }
+    m_pairedRun = m_daemonRuns;
+    detach(pair(m_daemonRuns));
+}
+
+QCoro::Task<> SoloistCore::pair(quint64 daemonRun)
+{
+    QPointer<SoloistCore> self(this);
+    const auto stillRunning = [&] { return self && m_daemonRuns == daemonRun && m_process.state() != QProcess::NotRunning; };
+    m_pairing = true;
+    m_pairingFailure.clear();
+    emit stateChanged();
+    QString failure;
+    const auto zeroconf = [](quint16 port, const QString &query = {}) {
+        QUrl url(QStringLiteral("http://127.0.0.1:%1/zc").arg(port));
+        url.setQuery(query);
+        QNetworkRequest request(url);
+        request.setTransferTimeout(kZeroconfTimeoutMs);
+        return request;
+    };
+
+    // soloist's zeroconf server, among the ports it listens on: the one that
+    // answers getInfo. it starts beside the websocket, or just after
+    const quint16 socketPort = quint16(m_socket.peerPort());
+    quint16 port = 0;
+    QJsonObject info;
+    QElapsedTimer waited;
+    waited.start();
+    while (!port && waited.elapsed() < kZeroconfSearchMs) {
+        for (const quint16 candidate : listeningTcpPorts(m_process.processId())) {
+            if (candidate == socketPort) {
+                continue;
+            }
+            std::unique_ptr<QNetworkReply> reply(m_network.get(zeroconf(candidate, QStringLiteral("action=getInfo"))));
+            co_await qCoro(reply.get()).waitForFinished();
+            if (!stillRunning()) {
+                co_return;
+            }
+            const QJsonObject answer = QJsonDocument::fromJson(reply->readAll()).object();
+            if (answer.value(QStringLiteral("status")).toInt() == 101) {
+                port = candidate;
+                info = answer;
+                break;
+            }
+        }
+        if (!port) {
+            co_await QCoro::sleepFor(std::chrono::milliseconds(200));
+            if (!stillRunning()) {
+                co_return;
+            }
+        }
+    }
+
+    QJsonObject fields;
+    if (!port) {
+        failure = QStringLiteral("Soloist's Spotify Connect server could not be found.");
+    } else if (const QString authInfo = info.value(QStringLiteral("authInfo")).toString(); authInfo.isEmpty()) {
+        failure = QStringLiteral("This Soloist doesn't say how to log it in.");
+    } else {
+        // the rust core's session asks spotify for a login made for soloist
+        try {
+            fields = QJsonDocument::fromJson((co_await m_fallback->soloistAddUserJson(authInfo)).toUtf8()).object();
+        } catch (const SpotifyError &error) {
+            failure = error.message();
+        }
+        if (!stillRunning()) {
+            co_return;
+        }
+    }
+    if (failure.isEmpty() && !m_loggedIn) {
+        // percent-encoded by hand: base64's + would arrive as a space
+        QByteArray body = "action=addUser";
+        const auto add = [&body](const char *name, const QString &value) {
+            body += '&' + QByteArray(name) + '=' + QUrl::toPercentEncoding(value);
+        };
+        for (const char *name : {"userName", "blob", "tokenType"}) {
+            add(name, fields.value(QLatin1StringView(name)).toString());
+        }
+        // who hands it over, as a spotify app says it
+        const auto randomHex = [](int bytes) {
+            QByteArray data(bytes, Qt::Uninitialized);
+            QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(data.data()), bytes / 4);
+            return QString::fromLatin1(data.toHex());
+        };
+        add("loginId", randomHex(16));
+        add("deviceName", QStringLiteral("Swiftify"));
+        add("deviceId", randomHex(20));
+        add("version", info.value(QStringLiteral("version")).toString());
+        QNetworkRequest post = zeroconf(port);
+        post.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+        std::unique_ptr<QNetworkReply> reply(m_network.post(post, body));
+        co_await qCoro(reply.get()).waitForFinished();
+        if (!stillRunning()) {
+            co_return;
+        }
+        const QJsonObject answer = QJsonDocument::fromJson(reply->readAll()).object();
+        if (answer.value(QStringLiteral("status")).toInt() != 101) {
+            failure = QStringLiteral("Soloist turned the login down (%1).")
+                .arg(answer.value(QStringLiteral("statusString")).toString(reply->errorString()));
+        } else {
+            qCInfo(lcSoloist) << "Handed Soloist a login";
+            // it logs in with it, and says so
+            QElapsedTimer loggingIn;
+            loggingIn.start();
+            while (!m_loggedIn && !m_keyRejected && loggingIn.elapsed() < kPairTimeoutMs) {
+                co_await waitForChange(int(kPairTimeoutMs - loggingIn.elapsed()));
+                if (!stillRunning()) {
+                    co_return;
+                }
+            }
+            if (!m_loggedIn && !m_keyRejected) {
+                failure = QStringLiteral("Soloist took the login but didn't log in with it.");
+            }
+        }
+    }
+    if (!failure.isEmpty()) {
+        qCWarning(lcSoloist).noquote() << "Couldn't log Soloist in:" << failure;
+    }
+    m_pairingFailure = failure;
+    m_pairing = false;
+    emit stateChanged();
 }
 
 int SoloistCore::soloistVolume() const
@@ -736,6 +915,12 @@ void SoloistCore::stopSoloist()
 
 QCoro::Task<> SoloistCore::playTrack(QString spotifyUri)
 {
+    if (!engaged()) {
+        ++m_requests;
+        handToFallback();
+        co_await m_fallback->playTrack(spotifyUri);
+        co_return;
+    }
     const quint64 resets = m_resets;
     const quint64 request = ++m_requests;
     // soloist's state is the old song's until this one starts, however it ends
@@ -747,12 +932,12 @@ QCoro::Task<> SoloistCore::playTrack(QString spotifyUri)
         throw SpotifyError(SpotifyError::Kind::Superseded, QStringLiteral("superseded"));
     }
 
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         try {
             m_fallback->pause();
         } catch (const SpotifyError &) {
         }
-        m_localActive = false;
+        m_fallbackPlays = false;
         try {
             m_fallback->setVolume(m_routed ? 1.0f : m_volume);
         } catch (const SpotifyError &) {
@@ -814,19 +999,28 @@ QCoro::Task<> SoloistCore::playTrack(QString spotifyUri)
     gate(false);
 }
 
-void SoloistCore::preloadTrack(const QString &, bool)
+void SoloistCore::preloadTrack(const QString &spotifyUri, bool preloadStandby)
 {
     // soloist buffers ahead by itself
+    if (!engaged()) {
+        m_fallback->preloadTrack(spotifyUri, preloadStandby);
+    }
 }
 
-QCoro::Task<> SoloistCore::crossfadeTrack(QString spotifyUri, quint32)
+QCoro::Task<> SoloistCore::crossfadeTrack(QString spotifyUri, quint32 durationMs)
 {
+    if (!engaged()) {
+        ++m_requests;
+        handToFallback();
+        co_await m_fallback->crossfadeTrack(spotifyUri, durationMs);
+        co_return;
+    }
     // soloist takes one song at a time, so there is no fading one into the
     // next here. the next song waits for this one to finish instead of
     // cutting it short.
     const quint64 resets = m_resets;
     const quint64 request = ++m_requests;
-    while (!m_localActive && m_expectedStarted && m_itemUri == m_expectedUri && !endReached()
+    while (!m_fallbackPlays && m_expectedStarted && m_itemUri == m_expectedUri && !endReached()
            && m_status != Status::Idle) {
         co_await waitForChange(200);
         throwIfReset(resets);
@@ -840,6 +1034,12 @@ QCoro::Task<> SoloistCore::crossfadeTrack(QString spotifyUri, quint32)
 QCoro::Task<> SoloistCore::playFile(QString path)
 {
     ++m_requests;
+    handToFallback();
+    co_await m_fallback->playFile(path);
+}
+
+void SoloistCore::handToFallback()
+{
     stopSoloist();
     m_expectedUri.clear();
     m_expectedStarted = false;
@@ -847,27 +1047,26 @@ QCoro::Task<> SoloistCore::playFile(QString path)
     m_endAtMs = 0;
     m_remote = false;
     gate(false);
-    m_localActive = true;
+    m_fallbackPlays = true;
     try {
         m_fallback->setVolume(m_volume);
     } catch (const SpotifyError &) {
     }
-    co_await m_fallback->playFile(path);
 }
 
 QCoro::Task<> SoloistCore::restartAudioOutput()
 {
-    if (m_localActive || m_routed) {
+    if (m_fallbackPlays || m_routed) {
         co_await m_fallback->restartAudioOutput();
     }
-    if (m_routed && !m_localActive) {
+    if (m_routed && !m_fallbackPlays) {
         playRouted();
     }
 }
 
 void SoloistCore::play()
 {
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         m_fallback->play();
         return;
     }
@@ -881,7 +1080,7 @@ void SoloistCore::play()
 
 void SoloistCore::pause()
 {
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         m_fallback->pause();
         return;
     }
@@ -890,7 +1089,7 @@ void SoloistCore::pause()
 
 void SoloistCore::seek(quint32 positionMs)
 {
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         m_fallback->seek(positionMs);
         return;
     }
@@ -908,7 +1107,7 @@ void SoloistCore::setVolume(float volume)
     m_heardGain = heardGain(m_volume);
     try {
         // held at nothing while the gap between songs is gated; otherwise unity gain for routed soloist
-        m_fallback->setVolume(m_gated ? 0.0f : (m_routed && !m_localActive ? 1.0f : m_volume));
+        m_fallback->setVolume(m_gated ? 0.0f : (m_routed && !m_fallbackPlays ? 1.0f : m_volume));
     } catch (const SpotifyError &) {
     }
     send(QStringLiteral("set_volume"), {{QStringLiteral("volume"), soloistVolume()}});
@@ -916,12 +1115,12 @@ void SoloistCore::setVolume(float volume)
 
 bool SoloistCore::audioOutputStalled() const
 {
-    return (m_localActive || m_routed) && m_fallback->audioOutputStalled();
+    return (m_fallbackPlays || m_routed) && m_fallback->audioOutputStalled();
 }
 
 quint32 SoloistCore::playbackPositionMs() const
 {
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         return m_fallback->playbackPositionMs();
     }
     // an end not yet taken reads as the end, even once soloist has started
@@ -938,12 +1137,12 @@ quint32 SoloistCore::playbackPositionMs() const
 
 quint32 SoloistCore::playbackDurationMs() const
 {
-    return m_localActive ? m_fallback->playbackDurationMs() : quint32(m_durationMs);
+    return m_fallbackPlays ? m_fallback->playbackDurationMs() : quint32(m_durationMs);
 }
 
 bool SoloistCore::takeEndOfTrack()
 {
-    if (m_localActive) {
+    if (m_fallbackPlays) {
         return m_fallback->takeEndOfTrack();
     }
     if (!m_endOfTrack && endReached()) {
@@ -966,12 +1165,16 @@ bool SoloistCore::takeEndOfTrack()
 
 QCoro::Task<QString> SoloistCore::connectSession(QString accessToken, QString clientId)
 {
-    co_return co_await m_fallback->connectSession(accessToken, clientId);
+    const QString login = co_await m_fallback->connectSession(accessToken, clientId);
+    sessionConnected();
+    co_return login;
 }
 
 QCoro::Task<QString> SoloistCore::connectStoredSession(QString login, QString clientId)
 {
-    co_return co_await m_fallback->connectStoredSession(login, clientId);
+    const QString kept = co_await m_fallback->connectStoredSession(login, clientId);
+    sessionConnected();
+    co_return kept;
 }
 
 void SoloistCore::disconnectSession()
@@ -987,7 +1190,7 @@ void SoloistCore::reset()
     m_expectedStarted = false;
     m_endOfTrack = false;
     m_endAtMs = 0;
-    m_localActive = false;
+    m_fallbackPlays = !engaged();
     m_remote = false;
     m_reportedPlaying.reset();
     gate(false);
@@ -1013,6 +1216,11 @@ QCoro::Task<QString> SoloistCore::playlistJson(QString playlistUri)
 QCoro::Task<QString> SoloistCore::artistTopTracksJson(QString artistUri)
 {
     co_return co_await m_fallback->artistTopTracksJson(artistUri);
+}
+
+QCoro::Task<QString> SoloistCore::soloistAddUserJson(QString authInfo)
+{
+    co_return co_await m_fallback->soloistAddUserJson(authInfo);
 }
 
 void SoloistCore::setStreamQuality(int kbps)

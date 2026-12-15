@@ -741,6 +741,110 @@ Item {
             }
 
             ContentSection {
+                id: soloistSection
+
+                readonly property int soloistState: Soloist.state
+                readonly property bool needsKey: soloistState === Soloist.NeedsKey
+
+                title: "Spotify Soloist"
+                symbol: "speaker"
+                visible: Soloist.available
+
+                ConfigSwitch {
+                    text: qsTr("Play through Soloist")
+                    checked: Settings.soloistEnabled
+                    onToggledTo: (checked) => Settings.soloistEnabled = checked
+                }
+                StatusRow {
+                    visible: soloistSection.soloistState !== Soloist.Off
+                    label: qsTr("Status")
+                    good: soloistSection.soloistState === Soloist.Ready
+                    value: {
+                        switch (soloistSection.soloistState) {
+                        case Soloist.NotInstalled: return qsTr("Not downloaded")
+                        case Soloist.Installing: return qsTr("Downloading %1%").arg(Math.round(Soloist.progress * 100))
+                        case Soloist.NeedsKey: return qsTr("Needs its key")
+                        case Soloist.Starting: return qsTr("Starting")
+                        case Soloist.NeedsLogin: return qsTr("Not logged in")
+                        case Soloist.Ready: return qsTr("Playing through Soloist")
+                        case Soloist.Failed: return qsTr("Stopped")
+                        default: return ""
+                        }
+                    }
+                }
+                OutlinedTextField {
+                    id: soloistKey
+                    visible: soloistSection.needsKey
+                    x: 8
+                    width: Math.min(460, parent.width - 16)
+                    placeholder: qsTr("Soloist API key (spak_…)")
+                    onAccepted: if (Soloist.saveApiKey(text)) text = ""
+                }
+                Flow {
+                    x: 8
+                    width: parent.width - 16
+                    spacing: 8
+                    topPadding: 4
+                    visible: soloistSection.soloistState !== Soloist.Off
+
+                    TextButton {
+                        visible: soloistSection.soloistState === Soloist.NotInstalled || soloistSection.soloistState === Soloist.Installing
+                        variant: TextButton.Tonal
+                        symbol: "download"
+                        text: qsTr("Download Soloist")
+                        busy: soloistSection.soloistState === Soloist.Installing
+                        enabled: soloistSection.soloistState === Soloist.NotInstalled
+                        onClicked: Soloist.install()
+                    }
+                    TextButton {
+                        visible: soloistSection.needsKey
+                        variant: TextButton.Tonal
+                        symbol: "key"
+                        text: qsTr("Save Key")
+                        enabled: soloistKey.text.trim().length > 0
+                        onClicked: if (Soloist.saveApiKey(soloistKey.text)) soloistKey.text = ""
+                    }
+                    TextButton {
+                        visible: soloistSection.needsKey
+                        variant: TextButton.Text
+                        symbol: "open_in_new"
+                        text: qsTr("Get a Key")
+                        onClicked: Soloist.openKeyPage()
+                    }
+                    TextButton {
+                        visible: soloistSection.soloistState === Soloist.Failed || soloistSection.soloistState === Soloist.NeedsLogin
+                        variant: TextButton.Tonal
+                        symbol: "refresh"
+                        text: qsTr("Try Again")
+                        onClicked: Soloist.retry()
+                    }
+                }
+                NoteText {
+                    text: {
+                        const problem = Soloist.problem
+                        switch (soloistSection.soloistState) {
+                        case Soloist.Off:
+                            return qsTr("Spotify's songs play through librespot. Soloist is Spotify's own player, for accounts librespot can't play.")
+                        case Soloist.NotInstalled:
+                        case Soloist.Installing:
+                            return problem.length > 0 ? problem
+                                : qsTr("Spotify won't give librespot the songs of some accounts. Soloist is Spotify's own player and plays them. Swiftify downloads it from Spotify and keeps it up to date.")
+                        case Soloist.NeedsKey:
+                            return problem.length > 0 ? problem
+                                : qsTr("Soloist needs a key of your own: open the Spotify developer dashboard, accept the terms, generate a key and paste it here. Making one needs Spotify Premium.")
+                        case Soloist.Ready:
+                            return Soloist.daysLeft < 0 ? Soloist.version
+                                : Soloist.updatesItself ? qsTr("version %1, kept up to date by Swiftify").arg(Soloist.version)
+                                    : qsTr("version %1, stops working in %n day(s). Update it by hand, or remove it to let Swiftify keep its own.", "", Soloist.daysLeft).arg(Soloist.version)
+                        default:
+                            return problem
+                        }
+                    }
+                    visible: text.length > 0
+                }
+            }
+
+            ContentSection {
                 title: qsTr("Library")
                 symbol: "library_music"
 

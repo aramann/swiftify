@@ -181,23 +181,19 @@ spotify's songs through [spotify soloist](https://developer.spotify.com/document
 <summary><b>set up soloist</b></summary>
 <br>
 
-1. [download the soloist binary from spotify](https://developer.spotify.com/documentation/soloist/tutorials/getting-started#download-spotify-soloist)
-2. extract the downloaded .zip file and
-   1. WINDOWS: move `soloist.exe` to the exact same folder your `swiftify.exe` is in
-   2. MACOS or LINUX: move the soloist binary to `~/.local/bin/`, `/opt/homebrew/bin/` or anywhere on your `PATH`
-3. go to the [spotify developer soloist dashboard](https://developer.spotify.com/dashboard/soloist) and generate and copy your API key from there.
-4. create a text file in `%LOCALAPPDATA%\soloist` on windows or `~/.config/soloist/` called `api-key`. you can also put your api key inside of `SOLOIST_API_KEY` (this path and filename must match exactly this. please really check this twice as windows loves to append ".txt" to text files and doesnt show it)
-5. open that file with a text editor and paste your previously copied api key into this file.
-6. save the file.
-7. open spotify on your phone or on your pc and go to the devices popup
-8. open swiftify and try to play something. you should get an error saying you need to connect soloist.
-9. a "Swiftify" device should show up in the devices in the native spotify app. Click that. if it doesnt show up fully restart swiftify and try again.
-10. once it connects try to play anything. Congratulations you just set up Spotify soloist
+everything happens in swiftify, under settings → account → spotify soloist:
 
-you can disable soloist manually with `SWIFTIFY_PLAYBACK=librespot`
+1. press **download soloist**. swiftify fetches it from spotify, checks spotify's signature on macos, and keeps it up to date from then on (spotify's builds stop working after 90 days)
+2. press **get a key**, accept the terms on the spotify developer dashboard, generate a key (it needs spotify premium) and paste it into swiftify
+3. thats it. swiftify logs soloist in with your playback login itself, as the spotify app would, so theres no device to pick anywhere
 
-if spotify doesnt list "Swiftify" for step 9, please retry or a firewall (ufw) is probably
-dropping the pairing connection. pair from the spotify desktop app on the same computer.
+builds exist for macos on apple silicon, windows (x64, and arm through emulation) and linux (x86_64, arm64, armv7).
+a soloist you installed yourself (on your `PATH`, or named in `SWIFTIFY_SOLOIST`) and a key in `SOLOIST_API_KEY`
+or `~/.config/soloist/api-key` still work. turn soloist off with the switch in the same place, or leave it out
+altogether with `SWIFTIFY_PLAYBACK=librespot`.
+
+if logging in doesnt work out, swiftify says why, and soloist can still be paired by hand: pick "Swiftify" in the
+devices list of the spotify app on this computer.
 
 </details>
 

@@ -55,6 +55,7 @@ public:
     QCoro::Task<QString> findLyricsJson(QString request) override;
     QCoro::Task<QString> playlistJson(QString playlistUri) override;
     QCoro::Task<QString> artistTopTracksJson(QString artistUri) override;
+    QCoro::Task<QString> soloistAddUserJson(QString authInfo) override;
 
     void play() override;
     void pause() override;

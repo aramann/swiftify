@@ -35,6 +35,7 @@
 #include "spotify/SpotifySession.h"
 #include "theme/PlayerStyle.h"
 #include "theme/Theme.h"
+#include "soloist/SoloistSetup.h"
 #include "system/DiscordPresence.h"
 
 #include <QCoreApplication>
@@ -77,6 +78,8 @@ struct ViewRig {
     PlayHistory listeningHistory {QString {}};
     PlayTracker listeningTracker {&player, &listeningHistory};
     StatsStore stats {&settings, &session, &network, &listeningHistory, &listeningTracker};
+    // no soloist: its settings stay hidden
+    SoloistSetup soloist {nullptr, &settings, &network, nullptr};
     QQmlEngine engine;
 
     static constexpr QSize kSize {1280, 780};

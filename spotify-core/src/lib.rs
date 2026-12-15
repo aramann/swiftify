@@ -51,6 +51,7 @@ pub mod local;
 mod output;
 mod playlist;
 mod spectrum;
+pub mod zeroconf;
 #[cfg(target_os = "windows")]
 mod windows_priority;
 
@@ -1209,6 +1210,13 @@ impl SpotifyCore {
     /// web api no longer gives the songs of
     pub async fn playlist_json(&self, playlist_uri: String) -> Result<String, String> {
         playlist::playlist_json(&self.session()?, &playlist_uri).await
+    }
+
+    /// the `addUser` fields (zeroconf::AddUser, as json) that log soloist,
+    /// whose `getInfo` gave `auth_info`, in as this session's user
+    pub async fn soloist_add_user_json(&self, auth_info: String) -> Result<String, String> {
+        let fields = zeroconf::add_user(&self.session()?, &auth_info).await?;
+        serde_json::to_string(&fields).map_err(|error| error.to_string())
     }
 
     /// an artist's top songs read through the session, as json shaped like

@@ -22,6 +22,7 @@
 
 #include <QElapsedTimer>
 #include <QJsonObject>
+#include <QNetworkAccessManager>
 #include <QProcess>
 #include <QTimer>
 #include <QWebSocket>
@@ -38,9 +39,13 @@ class SoloistLoopback;
 /// where soloist is and the key it starts with
 struct SoloistConfig {
     QString program;
+    /// passed to soloist for the run; empty for the key soloist keeps in its
+    /// data directory (soloist setup-api-key)
     QString apiKey;
     QString dataDirectory;
     QString deviceName = QStringLiteral("Swiftify");
+
+    bool operator==(const SoloistConfig &) const = default;
 };
 
 /// plays spotify songs through spotify soloist, spotify's own connect client,
@@ -56,17 +61,44 @@ struct SoloistConfig {
 /// visualizers alone.
 /// swiftify keeps its own queue, so soloist is handed one song at a time, and
 /// the next one goes in as the last ends, before soloist's autoplay would.
+///
+/// soloist logs in as a spotify app logs a connect device in: spotify makes
+/// a login for it from the rust core's session, handed over its zeroconf
+/// server, so nobody has to pick it in another app.
+///
+/// with no config (soloist not set up, or turned off) everything plays
+/// through `fallback`, so setting soloist up takes effect without a restart.
 class SoloistCore : public PlaybackCore {
     Q_OBJECT
 
 public:
-    SoloistCore(PlaybackCore *fallback, SoloistConfig config, QObject *parent = nullptr);
+    explicit SoloistCore(PlaybackCore *fallback, QObject *parent = nullptr);
     ~SoloistCore() override;
 
-    /// soloist on the PATH (or SWIFTIFY_SOLOIST) and a key in SOLOIST_API_KEY
-    /// or ~/.config/soloist/api-key; nothing if either is missing, or if
-    /// SWIFTIFY_PLAYBACK=librespot asks for the rust core alone
-    static std::optional<SoloistConfig> detect();
+    /// starts soloist with `config`, or stops it and plays through the
+    /// fallback with none. a new program alone waits for soloist's next start,
+    /// so an update doesn't cut a song short
+    void setConfig(std::optional<SoloistConfig> config);
+    /// starts soloist again, after it stopped
+    void restart();
+    const std::optional<SoloistConfig> &config() const { return m_config; }
+
+    /// soloist is running and has opened its socket
+    bool daemonRunning() const { return m_socketOpen; }
+    /// soloist is logged in to spotify
+    bool loggedIn() const { return m_socketOpen && m_loggedIn; }
+    /// the rust core has a session to log soloist in with
+    bool hasLogin() const { return m_fallback->sessionIsValid(); }
+    /// the login is being handed to soloist
+    bool pairing() const { return m_pairing; }
+    /// why soloist stopped or could not start, empty while it runs
+    QString failure() const { return m_failure; }
+    /// soloist stopped because its build ran past its 90 days
+    bool expired() const { return m_expired; }
+    /// spotify turned soloist's api key down
+    bool keyRejected() const { return m_keyRejected; }
+    /// why the login could not be handed to soloist, empty if it was
+    QString pairingFailure() const { return m_pairingFailure; }
 
     QCoro::Task<QString> connectSession(QString accessToken, QString clientId) override;
     QCoro::Task<QString> connectStoredSession(QString login, QString clientId) override;
@@ -82,6 +114,7 @@ public:
     QCoro::Task<QString> findLyricsJson(QString request) override;
     QCoro::Task<QString> playlistJson(QString playlistUri) override;
     QCoro::Task<QString> artistTopTracksJson(QString artistUri) override;
+    QCoro::Task<QString> soloistAddUserJson(QString authInfo) override;
 
     void play() override;
     void pause() override;
@@ -114,7 +147,23 @@ private:
     enum class Status { Idle, Playing, Paused, Buffering };
 
     void startDaemon();
+    void stopDaemon();
     void connectSocket();
+    /// soloist is set up, and plays spotify's songs rather than the fallback
+    bool engaged() const { return m_config.has_value(); }
+    /// the rust core plays from here on (a file of the person's own, or every
+    /// song while soloist isn't set up): soloist is paused and stays quiet
+    void handToFallback();
+    /// the rust core connected, and has a session to log soloist in with
+    void sessionConnected();
+    /// the rust core has a session, and this soloist hasn't been handed a
+    /// login from it yet
+    bool canPair() const;
+    /// hands the login to soloist if it is waiting for one
+    void pairIfWaiting();
+    /// finds soloist's zeroconf server and logs it in with a login spotify
+    /// makes for it from the rust core's session
+    QCoro::Task<> pair(quint64 daemonRun);
     /// looks for soloist's port until the socket opens or time runs out
     void watchForSocket(bool restartClock);
     void handleMessage(const QString &text);
@@ -148,7 +197,11 @@ private:
     void playRouted();
 
     PlaybackCore *m_fallback;
-    SoloistConfig m_config;
+    std::optional<SoloistConfig> m_config;
+    /// the config soloist was started with, which a new program alone leaves
+    /// running
+    std::optional<SoloistConfig> m_started;
+    QNetworkAccessManager m_network;
     std::unique_ptr<SwiftifyLiveBuffer, void (*)(SwiftifyLiveBuffer *)> m_liveBuffer;
 #ifdef SWIFTIFY_DESKTOP_INTEGRATION
     std::unique_ptr<SoloistAudioRoute> m_route;
@@ -181,6 +234,16 @@ private:
     QString m_repeat;
     QString m_lastError;
     QString m_failure;
+    bool m_expired = false;
+    /// soloist is being stopped on purpose, so its end is no failure
+    bool m_stopping = false;
+    bool m_keyRejected = false;
+    bool m_pairing = false;
+    QString m_pairingFailure;
+    /// soloist runs started, so a pairing knows whether its soloist still runs
+    quint64 m_daemonRuns = 0;
+    /// the run a login was last handed to, which is not tried twice
+    quint64 m_pairedRun = 0;
     /// bumped by every message, so a wait can tell old state from new
     quint64 m_messages = 0;
 
@@ -188,9 +251,10 @@ private:
     /// heardGain(m_volume), for the loopback's thread to undo soloist's
     /// volume by
     std::atomic<float> m_heardGain = heardGain(0.75f);
-    /// a file of the person's own is playing, through the rust core. read by
-    /// the loopback's thread too
-    std::atomic<bool> m_localActive = false;
+    /// the rust core plays (a file of the person's own, or any song while
+    /// soloist isn't set up) and soloist keeps quiet; so until soloist has
+    /// played a song. read by the loopback's thread too
+    std::atomic<bool> m_fallbackPlays = true;
     /// the song swiftify last asked soloist for, and whether it has started
     QString m_expectedUri;
     bool m_expectedStarted = false;

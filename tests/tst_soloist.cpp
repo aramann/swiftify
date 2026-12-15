@@ -17,9 +17,12 @@
  */
 
 #include "FakeCore.h"
+#include "soloist/ListeningPorts.h"
 #include "soloist/SoloistCore.h"
+#include "soloist/SoloistSetup.h"
 
 #include <QCoroTask>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFile>
@@ -29,6 +32,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTcpServer>
 #include <QWebSocket>
 #include <QWebSocketServer>
 
@@ -169,6 +173,11 @@ private:
 class TestSoloist : public QObject {
     Q_OBJECT
 
+    SoloistConfig config() const
+    {
+        return SoloistConfig{m_program, QStringLiteral("key"), m_dir->filePath(QStringLiteral("data"))};
+    }
+
     /// waits for the end, taking it once: QTRY_VERIFY reads its condition again
     /// after it held, and taking the end consumes it
     bool waitForEnd(int timeoutMs = 5000)
@@ -222,8 +231,8 @@ private slots:
         // no sink in the real sound server for a test
         qputenv("SWIFTIFY_SOLOIST_ROUTE", "off");
         m_fallback = std::make_unique<FakeCore>();
-        m_core = std::make_unique<SoloistCore>(
-            m_fallback.get(), SoloistConfig{m_program, QStringLiteral("key"), m_dir->filePath(QStringLiteral("data"))});
+        m_core = std::make_unique<SoloistCore>(m_fallback.get());
+        m_core->setConfig(config());
     }
 
     void cleanup()
@@ -454,20 +463,64 @@ private slots:
         QVERIFY(m_fallback->log.contains(QStringLiteral("pause")));
     }
 
-    void detectsSoloistAndApiKey()
+    void withoutAConfigSongsPlayThroughTheRustCore()
     {
-        qputenv("SWIFTIFY_SOLOIST", m_program.toUtf8());
-        qputenv("SOLOIST_API_KEY", "test-api-key");
-        qputenv("SWIFTIFY_PLAYBACK", "librespot");
-        QVERIFY(!SoloistCore::detect().has_value());
+        m_core->setConfig(std::nullopt);
+        QTRY_VERIFY(!m_core->daemonRunning());
+        auto play = m_core->playTrack(QStringLiteral("spotify:track:a"));
+        const auto call = m_fallback->take(QStringLiteral("playTrack"));
+        QVERIFY(call);
+        QCOMPARE(call->argument, QStringLiteral("spotify:track:a"));
+        call->succeed();
+        QCoro::waitFor(play);
+        m_fallback->duration = 4321;
+        QCOMPARE(m_core->playbackDurationMs(), 4321u);
+        m_core->pause();
+        QVERIFY(m_fallback->log.contains(QStringLiteral("pause")));
 
-        qunsetenv("SWIFTIFY_PLAYBACK");
-        const auto detected = SoloistCore::detect();
-        QVERIFY(detected.has_value());
-        QCOMPARE(detected->program, m_program);
-        QCOMPARE(detected->apiKey, QStringLiteral("test-api-key"));
-        qunsetenv("SWIFTIFY_SOLOIST");
-        qunsetenv("SOLOIST_API_KEY");
+        // set up, soloist plays the next song
+        m_soloist->commands.clear();
+        m_core->setConfig(config());
+        QCoro::waitFor(m_core->playTrack(QStringLiteral("spotify:track:b")));
+        QVERIFY(m_soloist->commandNames().contains(QStringLiteral("play")));
+        QVERIFY(!m_fallback->take(QStringLiteral("playTrack")));
+    }
+
+    void aNewBuildWaitsForSoloistsNextStart()
+    {
+        QCoro::waitFor(m_core->playTrack(QStringLiteral("spotify:track:a")));
+        SoloistConfig updated = config();
+        updated.program = m_program + QStringLiteral("-new");
+        m_core->setConfig(updated);
+        // still the same soloist, playing on
+        QTest::qWait(200);
+        QCOMPARE(m_soloist->connections, 1);
+        QVERIFY(m_core->daemonRunning());
+
+        // another key starts it again
+        updated.program = m_program;
+        updated.apiKey = QStringLiteral("other");
+        m_core->setConfig(updated);
+        QTRY_COMPARE(m_soloist->connections, 2);
+    }
+
+    void findsThePortsAProcessListensOn()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QTRY_VERIFY(listeningTcpPorts(QCoreApplication::applicationPid()).contains(server.serverPort()));
+        server.close();
+        QTRY_VERIFY(!listeningTcpPorts(QCoreApplication::applicationPid()).contains(server.serverPort()));
+    }
+
+    void readsSoloistsBuild()
+    {
+        const auto build = SoloistSetup::parseVersion(
+            QStringLiteral("soloist 2.0.0.24 build 1797012125 (20261211) (g9ed23c064a) (macos/aarch64)\n"));
+        QVERIFY(build);
+        QCOMPARE(build->version, QStringLiteral("2.0.0.24"));
+        QCOMPARE(build->builtAt.toSecsSinceEpoch(), 1797012125);
+        QVERIFY(!SoloistSetup::parseVersion(QStringLiteral("soloist: command not found")));
     }
 
     void settingVolumeSendsSetVolumeToSoloist()
