@@ -28,6 +28,7 @@
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QObject>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -366,6 +367,12 @@ private:
     bool m_showingQueue = false;
 
     QTimer m_sleepTimer;
+    /// fires as the next lyric line starts: the position is only read four
+    /// times a second, and a line lit up to a quarter second late begins with
+    /// its first word already half sung
+    QTimer m_lyricLineTimer;
+    /// since the position was last read, to tell where the song is in between
+    QElapsedTimer m_positionClock;
     QDateTime m_sleepTimerDeadline;
     double m_sleepTimerDurationSeconds = 0;
     double m_volumeBeforeSleepTimer = -1;

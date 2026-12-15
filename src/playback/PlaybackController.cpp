@@ -79,6 +79,9 @@ PlaybackController::PlaybackController(PlaybackCore *core, SpotifySession *sessi
     m_pollTimer.setInterval(250);
     connect(&m_pollTimer, &QTimer::timeout, this, &PlaybackController::pollPlayback);
     m_sleepTimer.setInterval(250);
+    m_lyricLineTimer.setSingleShot(true);
+    m_lyricLineTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_lyricLineTimer, &QTimer::timeout, this, &PlaybackController::updateActiveLyricLine);
     connect(&m_sleepTimer, &QTimer::timeout, this, &PlaybackController::sleepTimerTick);
 
     const double storedVolume = std::clamp(m_settings->value(kVolumeKey, 0.75).toDouble(), 0.0, 1.0);
@@ -300,8 +303,10 @@ void PlaybackController::setPlaying(bool playing)
         return;
     }
     m_playing = playing;
+    m_positionClock.restart();
     emit playingChanged();
     updatePlaybackWorkers();
+    updateActiveLyricLine();
     if (m_playing) {
         preloadNextTrack();
     }
@@ -320,6 +325,7 @@ void PlaybackController::setLivePosition(quint32 positionMs)
     const bool couldRestart = m_livePositionMs > kRestartThresholdMs;
     const bool liveChanged = m_livePositionMs != positionMs;
     m_livePositionMs = positionMs;
+    m_positionClock.restart();
     if (liveChanged) {
         emit livePositionChanged();
     }
@@ -1540,12 +1546,22 @@ QVariantList PlaybackController::lyricsLinks() const
 
 void PlaybackController::updateActiveLyricLine()
 {
-    // lit as heard: the offset moves the lyrics for an output that plays late
-    const qint64 heard = std::max<qint64>(0, qint64(m_livePositionMs) + m_settings->lyricsOffsetMs());
+    // where the song is now, carried on from the last read while it plays,
+    // and lit as heard: the offset moves the lyrics for an output that plays late
+    const qint64 since = m_playing && m_positionClock.isValid() ? std::min<qint64>(m_positionClock.elapsed(), 1000) : 0;
+    const qint64 heard = std::max<qint64>(0, qint64(m_livePositionMs) + since + m_settings->lyricsOffsetMs());
     const int index = m_lyrics ? m_lyrics->lineIndex(quint32(heard)) : -1;
     if (index != m_activeLyricIndex) {
         m_activeLyricIndex = index;
         emit activeLyricIndexChanged();
+    }
+    // wake right as the next line starts rather than at the next read
+    m_lyricLineTimer.stop();
+    if (m_playing && m_lyrics && m_lyrics->synchronized && index + 1 < m_lyrics->lines.size()) {
+        const qint64 next = qint64(m_lyrics->lines.at(index + 1).startTimeMs) - heard;
+        if (next >= 0 && next < 1000) {
+            m_lyricLineTimer.start(int(next) + 2);
+        }
     }
 }
 
