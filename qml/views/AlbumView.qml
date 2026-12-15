@@ -45,7 +45,7 @@ SongListPage {
         kind: "ALBUM"
         title: root.album.name
         description: root.album.artists
-        facts: Format.joined([root.album.releaseDate, Format.songCount(Library.albumSongs.count), Format.totalDuration(Library.albumSongs.totalDurationMs)], "  •  ")
+        facts: Format.joined([Format.releaseDate(root.album.releaseDate), Format.songCount(Library.albumSongs.count), Format.totalDuration(Library.albumSongs.totalDurationMs)], "  •  ")
 
         actions: [
             TextButton {

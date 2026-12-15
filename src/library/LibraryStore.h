@@ -383,6 +383,10 @@ private:
     QCoro::Task<> runPlaylistLoad(Playlist playlist, CancelToken token);
     QCoro::Task<> runAlbumLoad(Album album, CancelToken token);
     QCoro::Task<> runArtistLoad(Artist artist, CancelToken token);
+    /// the album and artist as spotify has them, for a page opened on what a
+    /// song knows of them: that has no release date, and no photo
+    QCoro::Task<> fillInAlbum(Album album);
+    QCoro::Task<> fillInArtist(Artist artist);
     QCoro::Task<> runSongRadio(Song song);
     QCoro::Task<> runSearch(QString query, CancelToken token);
     QCoro::Task<> runToggleSaved(Song song, bool shouldSave, quint64 generation);
@@ -464,6 +468,8 @@ private:
     SongListCache m_songListCache {paths::cacheDirectory() + QStringLiteral("/song-lists")};
     RecentlyOpened<QList<Song>> m_openedAlbums {8};
     RecentlyOpened<ArtistDetail> m_openedArtists {8};
+    RecentlyOpened<Album> m_knownAlbums {32};
+    RecentlyOpened<Artist> m_knownArtists {32};
 
     TaskSlot m_songLoad;
     TaskSlot m_artistLoad;

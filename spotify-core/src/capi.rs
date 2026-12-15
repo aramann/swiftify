@@ -313,6 +313,24 @@ pub unsafe extern "C" fn swiftify_core_take_completion(
     true
 }
 
+/// asks spotify for names (of artists, songs, albums) in `language`, an
+/// Accept-Language value, from here on, for every session; empty leaves them
+/// to spotify. returns null on success, or an error message to free.
+///
+/// # Safety
+/// `language` is a nul-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swiftify_set_names_language(language: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from the caller.
+    match unsafe { read_str(language) } {
+        Ok(language) => error_string(
+            librespot::core::spclient::set_names_language(&language)
+                .map_err(|error| format!("not a language spotify takes: {error}")),
+        ),
+        Err(error) => into_raw(error),
+    }
+}
+
 /// # Safety
 /// `value` is null or a string returned by this library, not yet freed.
 #[unsafe(no_mangle)]

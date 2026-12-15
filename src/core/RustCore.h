@@ -40,6 +40,10 @@ public:
     ~RustCore() override;
 
     static QList<float> equalizerFrequencies();
+    /// asks spotify for names in `language` (namesLanguage) from here on, in
+    /// every session of the process; empty leaves them to spotify. throws
+    /// SpotifyError for a language that is no header value
+    static void setNamesLanguage(const QString &language);
 
     QCoro::Task<QString> connectSession(QString accessToken, QString clientId) override;
     QCoro::Task<QString> connectStoredSession(QString login, QString clientId) override;

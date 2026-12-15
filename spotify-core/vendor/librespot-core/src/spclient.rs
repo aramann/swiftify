@@ -32,7 +32,9 @@ use futures_util::future::IntoStream;
 use http::{Uri, header::HeaderValue};
 use hyper::{
     HeaderMap, Method, Request,
-    header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName, RANGE},
+    header::{
+        ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName, RANGE,
+    },
 };
 use hyper_util::client::legacy::ResponseFuture;
 use protobuf::{Enum, EnumOrUnknown, Message, MessageFull};
@@ -50,6 +52,25 @@ component! {
 }
 
 pub type SpClientResult = Result<Bytes, Error>;
+
+/// swiftify: the language spotify's names come back in (an Accept-Language
+/// value, none for spotify's own default). the same for every session, so set
+/// once for the process
+static NAMES_LANGUAGE: std::sync::RwLock<Option<HeaderValue>> = std::sync::RwLock::new(None);
+
+/// swiftify: asks every request after this for names in `language`; empty
+/// leaves it to spotify
+pub fn set_names_language(language: &str) -> Result<(), Error> {
+    let value = if language.is_empty() {
+        None
+    } else {
+        Some(HeaderValue::from_str(language)?)
+    };
+    *NAMES_LANGUAGE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = value;
+    Ok(())
+}
 
 #[allow(clippy::declare_interior_mutable_const)]
 pub const CLIENT_TOKEN: HeaderName = HeaderName::from_static("client-token");
@@ -497,6 +518,16 @@ impl SpClient {
             if let Some(ref headers) = headers {
                 for (name, value) in headers {
                     headers_mut.insert(name, value.clone());
+                }
+            }
+
+            if !headers_mut.contains_key(ACCEPT_LANGUAGE) {
+                let language = NAMES_LANGUAGE
+                    .read()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                if let Some(language) = language {
+                    headers_mut.insert(ACCEPT_LANGUAGE, language);
                 }
             }
 

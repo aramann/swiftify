@@ -769,7 +769,11 @@ void LibraryStore::selectAlbum(const Album &album)
 {
     cancelDetailLoads();
     const QList<Song> *opened = m_openedAlbums.find(album.id);
-    navigate({Page::Album, {}, album});
+    const Album *known = m_knownAlbums.find(album.id);
+    navigate({Page::Album, {}, known ? *known : album});
+    if (!known && m_session->hasLibraryToken()) {
+        detach(fillInAlbum(album));
+    }
     m_albumSongs->setSongs(opened ? *opened : QList<Song> {});
     if (!m_session->hasLibraryToken()) {
         return;
@@ -807,7 +811,11 @@ void LibraryStore::selectArtist(const Artist &artist)
 {
     cancelDetailLoads();
     const ArtistDetail *opened = m_openedArtists.find(artist.id);
-    navigate({Page::Artist, {}, {}, artist});
+    const Artist *known = m_knownArtists.find(artist.id);
+    navigate({Page::Artist, {}, {}, known ? *known : artist});
+    if (!known && m_session->hasLibraryToken()) {
+        detach(fillInArtist(artist));
+    }
     m_artistAlbums->setItems(opened ? opened->albums : QList<Album> {});
     m_artistTopSongs->setSongs(opened ? opened->topSongs : QList<Song> {});
     m_errors->clear();
@@ -863,6 +871,44 @@ QCoro::Task<> LibraryStore::runArtistLoad(Artist artist, CancelToken token)
         }
     }
     m_artistLoad.finish(token);
+}
+
+QCoro::Task<> LibraryStore::fillInAlbum(Album album)
+{
+    try {
+        Album found = co_await m_session->withLibraryAccessToken<Album>(
+            [this, id = album.id](QString accessToken) { return m_session->webApi().album(id, accessToken); });
+        if (found.artworkUrl.isEmpty()) {
+            found.artworkUrl = album.artworkUrl;
+        }
+        m_knownAlbums.insert(album.id, found);
+        if (m_destination.page == Page::Album && m_destination.album.id == album.id && !(m_destination.album == found)) {
+            m_destination.album = found;
+            emit destinationChanged();
+        }
+    } catch (const Cancelled &) {
+    } catch (const SpotifyError &error) {
+        qCWarning(lcLibrary).noquote() << "filling in the album" << album.name << ':' << error.message();
+    }
+}
+
+QCoro::Task<> LibraryStore::fillInArtist(Artist artist)
+{
+    try {
+        Artist found = co_await m_session->withLibraryAccessToken<Artist>(
+            [this, id = artist.id](QString accessToken) { return m_session->webApi().artist(id, accessToken); });
+        if (found.artworkUrl.isEmpty()) {
+            found.artworkUrl = artist.artworkUrl;
+        }
+        m_knownArtists.insert(artist.id, found);
+        if (m_destination.page == Page::Artist && m_destination.artist.id == artist.id && !(m_destination.artist == found)) {
+            m_destination.artist = found;
+            emit destinationChanged();
+        }
+    } catch (const Cancelled &) {
+    } catch (const SpotifyError &error) {
+        qCWarning(lcLibrary).noquote() << "filling in the artist" << artist.name << ':' << error.message();
+    }
 }
 
 void LibraryStore::goToAlbum(const Song &song)
@@ -1845,6 +1891,8 @@ void LibraryStore::reset()
     m_songListCache.clear();
     m_openedAlbums.clear();
     m_openedArtists.clear();
+    m_knownAlbums.clear();
+    m_knownArtists.clear();
     m_savedSongs->clear();
     m_displayedSavedSongs->clear();
     m_savedSongsFilterQuery.clear();

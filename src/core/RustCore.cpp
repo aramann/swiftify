@@ -80,6 +80,11 @@ RustCore::~RustCore()
     close();
 }
 
+void RustCore::setNamesLanguage(const QString &language)
+{
+    throwIfError(swiftify_set_names_language(language.toUtf8().constData()));
+}
+
 QList<float> RustCore::equalizerFrequencies()
 {
     float frequencies[16];

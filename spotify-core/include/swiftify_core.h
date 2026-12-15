@@ -141,6 +141,9 @@ char *swiftify_core_play(const SwiftifyCore *core);
 char *swiftify_core_pause(const SwiftifyCore *core);
 char *swiftify_core_seek(const SwiftifyCore *core, uint32_t position_ms);
 char *swiftify_core_set_volume(const SwiftifyCore *core, float volume);
+/* asks spotify for names in language (an Accept-Language value, empty: its
+ * own default) from here on, in every session */
+char *swiftify_set_names_language(const char *language);
 char *swiftify_core_set_stream_quality(const SwiftifyCore *core, uint32_t kbps);
 char *swiftify_core_set_volume_normalization(const SwiftifyCore *core, bool enabled);
 /* keeps streamed songs in path (empty: none), up to limit_bytes; applies the

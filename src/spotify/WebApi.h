@@ -41,6 +41,10 @@ public:
 
     explicit WebApi(QNetworkAccessManager *network);
 
+    /// the language names are asked for in from here on (namesLanguage);
+    /// empty leaves them to spotify
+    void setNamesLanguage(const QString &language) { m_namesLanguage = language.toUtf8(); }
+
     QCoro::Task<Profile> profile(QString accessToken);
     QCoro::Task<QList<Playlist>> playlists(QString accessToken);
     QCoro::Task<QList<Song>> playlistSongs(QString playlistId, QString accessToken);
@@ -96,6 +100,7 @@ private:
     QCoro::Task<QJsonObject> requestPage(QUrl url, QString accessToken);
 
     QNetworkAccessManager *m_network;
+    QByteArray m_namesLanguage;
 };
 
 } // namespace swiftify

@@ -34,6 +34,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPointer>
@@ -117,6 +118,8 @@ public:
     QHash<QString, QByteArray> api;
     /// every web api call, as its method, path and query
     QStringList apiCalls;
+    /// the Accept-Language of every web api call
+    QStringList apiLanguages;
 
     /// a new login, and its first refresh token
     QString login()
@@ -144,6 +147,7 @@ protected:
             apiCalls << QStringLiteral("%1 %2%3").arg(
                 request.attribute(QNetworkRequest::CustomVerbAttribute).toString(), request.url().path(),
                 query.isEmpty() ? QString() : u'?' + query);
+            apiLanguages << QString::fromUtf8(request.rawHeader("Accept-Language"));
             const auto found = api.constFind(request.url().path());
             return found == api.cend() ? reply(request, 404, R"({"error":{"status":404,"message":"Not found"}})")
                                        : reply(request, 200, *found);
@@ -781,6 +785,72 @@ private slots:
         QTRY_COMPARE(library.artistAlbums()->items().size(), 1);
         QCOMPARE(library.artistAlbums()->items().first().name, QStringLiteral("Left Behind"));
         QVERIFY(names().isEmpty());
+        QCOMPARE(rig.errors.message(), QString());
+    }
+
+    void aPageOpenedFromASongFillsInThePhotoAndReleaseDateWithNamesInTheReadersLanguage()
+    {
+        Rig rig;
+        QTemporaryDir directory;
+        Settings settings(directory.filePath(QStringLiteral("swiftify.conf")));
+        LibraryStore library(&rig.session, &settings, &rig.errors);
+        rig.session.webApi().setNamesLanguage(QStringLiteral("ru-US"));
+        rig.accounts.api.insert(QStringLiteral("/v1/me"), R"({"id":"me","display_name":"Me"})");
+        const auto json = [](const QJsonObject &object) { return QJsonDocument(object).toJson(QJsonDocument::Compact); };
+        const QJsonArray mollyName {QJsonObject {{QStringLiteral("name"), QStringLiteral("Пошлая Молли")}}};
+        rig.accounts.api.insert(QStringLiteral("/v1/artists/molly"),
+                                json({{QStringLiteral("id"), QStringLiteral("molly")},
+                                      {QStringLiteral("name"), QStringLiteral("Пошлая Молли")},
+                                      {QStringLiteral("uri"), QStringLiteral("spotify:artist:molly")},
+                                      {QStringLiteral("images"), QJsonArray {QJsonObject {
+                                          {QStringLiteral("url"), QStringLiteral("https://i.scdn.co/image/molly")},
+                                          {QStringLiteral("width"), 640}, {QStringLiteral("height"), 640}}}}}));
+        rig.accounts.api.insert(QStringLiteral("/v1/albums/lullaby"),
+                                json({{QStringLiteral("id"), QStringLiteral("lullaby")},
+                                      {QStringLiteral("name"), QStringLiteral("Адская колыбельная")},
+                                      {QStringLiteral("uri"), QStringLiteral("spotify:album:lullaby")},
+                                      {QStringLiteral("release_date"), QStringLiteral("2019-07-19")},
+                                      {QStringLiteral("total_tracks"), 1},
+                                      {QStringLiteral("artists"), mollyName}}));
+        rig.accounts.api.insert(QStringLiteral("/v1/artists/molly/albums"), R"({"items":[]})");
+        rig.accounts.api.insert(QStringLiteral("/v1/albums/lullaby/tracks"), R"({"items":[]})");
+        rig.storeLibrary(rig.accounts.login(), QStringLiteral("access"), 60);
+        rig.session.restoreSavedSessions();
+        QTRY_COMPARE(library.profileId(), QStringLiteral("me"));
+
+        // what a song knows of them: a name, and for the album its cover
+        Artist artist;
+        artist.id = QStringLiteral("molly");
+        artist.name = QStringLiteral("Poshlaya Molly");
+        artist.uri = QStringLiteral("spotify:artist:molly");
+        library.selectArtist(artist);
+        QTRY_COMPARE(library.currentArtist().name, QStringLiteral("Пошлая Молли"));
+        QCOMPARE(library.currentArtist().artworkUrl, QUrl(QStringLiteral("https://i.scdn.co/image/molly")));
+
+        Album album;
+        album.id = QStringLiteral("lullaby");
+        album.name = QStringLiteral("Адская колыбельная");
+        album.artists = QStringLiteral("Poshlaya Molly");
+        album.artworkUrl = QUrl(QStringLiteral("https://i.scdn.co/image/cover"));
+        album.uri = QStringLiteral("spotify:album:lullaby");
+        library.selectAlbum(album);
+        QTRY_COMPARE(library.currentAlbum().releaseDate, QStringLiteral("2019-07-19"));
+        QCOMPARE(library.currentAlbum().artists, QStringLiteral("Пошлая Молли"));
+        // spotify gave none of its own, so the song's stays
+        QCOMPARE(library.currentAlbum().artworkUrl, QUrl(QStringLiteral("https://i.scdn.co/image/cover")));
+        QVERIFY(rig.accounts.apiLanguages.contains(QStringLiteral("ru-US")));
+        QVERIFY(!rig.accounts.apiLanguages.contains(QString()));
+
+        // opened again, it is known already
+        settle();
+        // the artist itself, not its albums
+        const QRegularExpression artistCall(QStringLiteral("/v1/artists/molly(\\?|$)"));
+        const qsizetype calls = rig.accounts.apiCalls.filter(artistCall).size();
+        QCOMPARE(calls, 1);
+        library.selectArtist(artist);
+        QCOMPARE(library.currentArtist().name, QStringLiteral("Пошлая Молли"));
+        settle();
+        QCOMPARE(rig.accounts.apiCalls.filter(artistCall).size(), calls);
         QCOMPARE(rig.errors.message(), QString());
     }
 

@@ -49,6 +49,22 @@ QtObject {
         return count === 1 ? qsTr("%n song", "", count) : qsTr("%n songs", "", count)
     }
 
+    /// "19 July 2019", "July 2019" or "2019": the release date spotify gives
+    /// ("2019-07-19", "2019-07", "2019") as far as it knows it
+    function releaseDate(date: string): string {
+        const parts = date.split("-").map(part => parseInt(part, 10))
+        if (parts.length === 0 || isNaN(parts[0])) {
+            return ""
+        }
+        if (parts.length === 1 || isNaN(parts[1])) {
+            return String(parts[0])
+        }
+        if (parts.length === 2 || isNaN(parts[2])) {
+            return locale.standaloneMonthName(parts[1] - 1, Locale.LongFormat) + " " + parts[0]
+        }
+        return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString(locale, "d MMMM yyyy")
+    }
+
     function joined(parts: list<string>, separator: string): string {
         let result = ""
         for (let index = 0; index < parts.length; ++index) {

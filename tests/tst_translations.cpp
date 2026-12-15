@@ -19,6 +19,7 @@
 #include "app/ErrorCenter.h"
 #include "app/Settings.h"
 #include "app/Translations.h"
+#include "spotify/NamesLanguage.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -35,6 +36,20 @@ using namespace swiftify;
 class TranslationsTest : public QObject {
     Q_OBJECT
 private slots:
+    void namesComeInTheFirstLanguageReadOtherThanEnglish()
+    {
+        using swiftify::namesLanguage;
+        const QStringList englishThenRussian {QStringLiteral("en-US"), QStringLiteral("en"), QStringLiteral("ru-US"), QStringLiteral("ru")};
+        // english names of russian artists are transliterations
+        QCOMPARE(namesLanguage(QStringLiteral("system"), englishThenRussian), QStringLiteral("ru-US"));
+        QCOMPARE(namesLanguage(QStringLiteral("en"), englishThenRussian), QStringLiteral("ru-US"));
+        // the app's own language, chosen, comes first
+        QCOMPARE(namesLanguage(QStringLiteral("de"), englishThenRussian), QStringLiteral("de"));
+        // english alone leaves them to spotify
+        QCOMPARE(namesLanguage(QStringLiteral("system"), {QStringLiteral("en-GB"), QStringLiteral("en")}), QString());
+        QCOMPARE(namesLanguage(QStringLiteral("en"), {}), QString());
+    }
+
     void catalogIsEmbeddedAndValid()
     {
         if (!kRussianTranslationEnabled) {

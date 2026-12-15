@@ -72,6 +72,9 @@ QCoro::Task<QByteArray> WebApi::requestData(QUrl url, QByteArray method, QString
     QNetworkRequest request(url);
     request.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
     request.setTransferTimeout(30'000);
+    if (!m_namesLanguage.isEmpty()) {
+        request.setRawHeader("Accept-Language", m_namesLanguage);
+    }
     if (!body.isEmpty() || !contentType.isEmpty()) {
         request.setHeader(QNetworkRequest::ContentTypeHeader, contentType.isEmpty() ? QByteArray("application/json") : contentType);
     }

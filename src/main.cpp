@@ -41,6 +41,8 @@
 #include "spotify/SpotifySession.h"
 #include "system/SingleInstance.h"
 #include "theme/PlayerStyle.h"
+#include "spotify/NamesLanguage.h"
+#include "spotify/SpotifyError.h"
 #include "theme/Theme.h"
 
 #ifdef SWIFTIFY_HAS_SOLOIST
@@ -69,6 +71,7 @@
 #endif
 #include <QEvent>
 #include <QIcon>
+#include <QLocale>
 #include <QPlatformSurfaceEvent>
 #include <QSet>
 #include <QWindow>
@@ -337,6 +340,19 @@ int main(int argc, char *argv[])
     QObject::connect(&settings, &Settings::songCacheMegabytesChanged, &core, applyStreaming);
     KeychainCredentialStore credentials;
     SpotifySession session(&core, &credentials, &network, &errors);
+    // names of artists, songs and albums in the language the person reads
+    // (namesLanguage): Пошлая Молли rather than Poshlaya Molly
+    const auto applyNamesLanguage = [&] {
+        const QString language = namesLanguage(settings.language(), QLocale::system().uiLanguages());
+        try {
+            RustCore::setNamesLanguage(language);
+        } catch (const SpotifyError &error) {
+            qWarning().noquote() << "names language" << language << ':' << error.message();
+        }
+        session.webApi().setNamesLanguage(language);
+    };
+    applyNamesLanguage();
+    QObject::connect(&settings, &Settings::languageChanged, &session, applyNamesLanguage);
     PlaybackController player(&core, &session, &settings, &errors);
     DiscordPresence discord(&player, &settings);
     LibraryStore library(&session, &settings, &errors);
