@@ -94,6 +94,8 @@ Item {
             shape: "arrow"
             shapeAngle: -90
             turnsOnHover: false
+            // there is nowhere to go back to from the first page: no button then
+            Reveal.shown: Library.canGoBack
             enabled: Library.canGoBack
             onClicked: Library.goBack()
             tooltip: qsTr("Back")
