@@ -66,7 +66,7 @@ Item {
                 anchors.right: clearWrap.shown ? clearWrap.left : parent.right
                 anchors.rightMargin: clearWrap.shown ? 8 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: sectionRow.isQueue ? qsTr("Next in Queue") : qsTr("Up Next")
+                text: sectionRow.isQueue ? qsTr("Next in Queue") : Player.queueContext === "swiftify:flow" ? qsTr("Up Next in the Flow") : qsTr("Up Next")
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.fontSize.smaller
                 font.weight: Font.Bold

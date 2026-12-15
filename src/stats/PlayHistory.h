@@ -47,6 +47,7 @@ public:
     /// whether `listenedMs` of `song` is a play
     static bool counts(const Song &song, qint64 listenedMs);
 
+    const QString &path() const { return m_path; }
     const QList<PlayRecord> &records() const { return m_records; }
     /// keeps the play when it counts; reports whether it did
     bool record(const Song &song, const QDateTime &startedAt, qint64 listenedMs);

@@ -37,6 +37,8 @@ struct Snapshot {
     quint32 durationMs = 0;
     bool shuffle = false;
     int repeat = 0;
+    /// who made the queue and may add to it, as PlaybackController names it
+    QString context;
 };
 
 // The index identifies an occurrence, not a URI: duplicates are legitimate.
@@ -44,7 +46,8 @@ QByteArray encode(const QList<Song> &queue, const QList<Song> &shuffled,
                   const QList<Song> &userQueue, const QList<Song> &history,
                   const Song &current, const std::optional<Song> &contextSong,
                   bool playingFromUserQueue,
-                  quint32 positionMs, quint32 durationMs, bool shuffle, int repeat);
+                  quint32 positionMs, quint32 durationMs, bool shuffle, int repeat,
+                  const QString &context = {});
 std::optional<Snapshot> decode(const QByteArray &bytes);
 
 } // namespace swiftify::playbackstate

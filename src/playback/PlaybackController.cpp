@@ -57,6 +57,8 @@ const QString kPlaybackStateKey = QStringLiteral("lastPlaybackState");
 
 /// a restart is offered after this much of a song has played
 constexpr quint32 kRestartThresholdMs = 3'000;
+/// songs a queue that never ends keeps behind the one playing
+constexpr int kContextPlayedKept = 100;
 
 } // namespace
 
@@ -156,6 +158,7 @@ void PlaybackController::restorePlaybackState()
     if (!state) return;
     m_queue = state->queue;
     m_shuffledQueue = state->shuffled;
+    m_queueContext = state->context;
     m_userQueue = state->userQueue;
     m_history = state->history;
     m_shuffle = state->shuffle;
@@ -193,7 +196,7 @@ void PlaybackController::savePlaybackState()
     }
     const QByteArray state = playbackstate::encode(m_queue, m_shuffledQueue, m_userQueue, m_history,
         *m_currentSong, m_contextSong, m_playingFromUserQueue,
-        m_livePositionMs, m_durationMs, m_shuffle, int(m_repeatMode));
+        m_livePositionMs, m_durationMs, m_shuffle, int(m_repeatMode), m_queueContext);
     // Debug loading tests and unsupported URIs must not replace a real song.
     if (state.isEmpty() || state == m_settings->value(kPlaybackStateKey).toByteArray()) return;
     m_settings->setValue(kPlaybackStateKey, state);
@@ -239,6 +242,7 @@ void PlaybackController::adoptRemoteSong(const Song &song)
     // would only be wrong about it
     m_queue = {song};
     m_shuffledQueue = {song};
+    m_queueContext.clear();
     m_userQueue.clear();
     m_contextSong = song;
     m_playingFromUserQueue = false;
@@ -659,6 +663,7 @@ void PlaybackController::playLoadingTest()
 
 void PlaybackController::beginPlayback(const Song &song, const QList<Song> &queue, bool fromSearch)
 {
+    m_queueContext.clear();
     const bool inQueue = std::any_of(queue.begin(), queue.end(), [&](const Song &item) { return item.isSameInstance(song); });
     m_queue = inQueue ? queue : QList<Song> {song};
     m_history.clear();
@@ -680,6 +685,69 @@ void PlaybackController::beginPlayback(const Song &song, const QList<Song> &queu
     }
     m_contextSong = song;
     startPlayback(song, false, fromSearch);
+}
+
+void PlaybackController::playContext(const QString &context, const QList<Song> &songs)
+{
+    if (songs.isEmpty()) {
+        return;
+    }
+    // the order is the point of it
+    if (m_shuffle) {
+        m_shuffle = false;
+        emit shuffleChanged();
+    }
+    beginPlayback(songs.constFirst(), songs, false);
+    m_queueContext = context;
+    emit queueChanged();
+    schedulePlaybackSave();
+}
+
+bool PlaybackController::extendContext(const QString &context, const QList<Song> &songs)
+{
+    if (context.isEmpty() || context != m_queueContext) {
+        return false;
+    }
+    for (const Song &song : songs) {
+        const Song added = song.freshInstance();
+        m_queue.append(added);
+        if (m_shuffle && !m_shuffledQueue.isEmpty()) {
+            m_shuffledQueue.append(added);
+        }
+    }
+    // a queue that never ends keeps only so much of what it already played,
+    // or a day of it would outgrow what is saved of it
+    if (!m_shuffle) {
+        const int index = currentQueueIndex();
+        if (index > kContextPlayedKept + kContextPlayedKept / 2) {
+            m_queue.remove(0, index - kContextPlayedKept);
+        }
+    }
+    queueDidChange();
+    syncMediaSession();
+    schedulePlaybackSave();
+    return true;
+}
+
+QList<Song> PlaybackController::trimContext(const QString &context, int keep)
+{
+    if (context.isEmpty() || context != m_queueContext) {
+        return {};
+    }
+    const QList<Song> upcoming = upNextSongs();
+    const QList<Song> dropped = upcoming.mid(std::max(keep, 0));
+    if (dropped.isEmpty()) {
+        return {};
+    }
+    const auto isDropped = [&](const Song &song) {
+        return std::any_of(dropped.cbegin(), dropped.cend(), [&](const Song &item) { return item.isSameInstance(song); });
+    };
+    m_queue.removeIf(isDropped);
+    m_shuffledQueue.removeIf(isDropped);
+    queueDidChange();
+    syncMediaSession();
+    schedulePlaybackSave();
+    return dropped;
 }
 
 void PlaybackController::playNext(const Song &song)
@@ -1707,6 +1775,7 @@ void PlaybackController::reset()
     m_queue.clear();
     m_history.clear();
     m_shuffledQueue.clear();
+    m_queueContext.clear();
     m_userQueue.clear();
     m_contextSong.reset();
     m_playingFromUserQueue = false;

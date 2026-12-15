@@ -83,6 +83,10 @@ public:
     /// the radio spotify makes from a song: json {uri, name, description,
     /// artworkUrl} of the playlist it is. throws SpotifyError
     virtual QCoro::Task<QString> trackRadioJson(QString trackUri) = 0;
+    /// how songs sound, as spotify measured them: `ids` are bare track ids.
+    /// json {features: [{id, energy, valence, tempo, danceability,
+    /// acousticness, loudness}]}, the songs it has no measure of left out
+    virtual QCoro::Task<QString> audioFeaturesJson(QStringList ids) = 0;
 
     virtual void play() = 0;
     virtual void pause() = 0;

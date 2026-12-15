@@ -31,6 +31,7 @@
 #include "playback/PlaybackController.h"
 #include "render/SpectrumSource.h"
 #include "stats/PlayHistory.h"
+#include "station/StationStore.h"
 #include "stats/StatsStore.h"
 #include "spotify/CredentialStore.h"
 #include "spotify/SpotifySession.h"
@@ -79,6 +80,7 @@ struct ViewRig {
     // the plays are kept in memory only, so a run leaves nothing behind
     PlayHistory listeningHistory {QString {}};
     PlayTracker listeningTracker {&player, &listeningHistory};
+    StationStore flow {&session, &settings, &library, &browse, &player, &listeningHistory, &errors};
     StatsStore stats {&settings, &session, &network, &listeningHistory, &listeningTracker};
     // no soloist: its settings stay hidden
     SoloistSetup soloist {nullptr, &settings, &network, nullptr};

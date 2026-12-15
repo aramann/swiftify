@@ -119,6 +119,12 @@ Flickable {
             }
         }
 
+        // the flow: songs without end, at the top of it all
+        FlowCard {
+            x: root.margin
+            width: root.width - 2 * root.margin
+        }
+
         Item {
             width: root.width
             height: 220

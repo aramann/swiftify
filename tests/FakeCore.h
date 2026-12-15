@@ -26,6 +26,7 @@
 #include <QCoroSignal>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 #include <QStringList>
 
@@ -117,25 +118,38 @@ public:
 
     QCoro::Task<> playTrack(QString uri) override
     {
+        const QPointer<FakeCore> alive(this);
         co_await await(QStringLiteral("playTrack"), uri);
         // librespot starts the track once loaded, whoever still wants it
-        sounding = true;
+        if (alive) {
+            sounding = true;
+        }
     }
     void preloadTrack(const QString &, bool) override {}
     QCoro::Task<> crossfadeTrack(QString uri, quint32) override
     {
+        const QPointer<FakeCore> alive(this);
         co_await await(QStringLiteral("crossfadeTrack"), uri);
-        sounding = true;
+        if (alive) {
+            sounding = true;
+        }
     }
     QCoro::Task<> playFile(QString path) override
     {
+        // a call settled as its test ends resumes after the core is gone
+        const QPointer<FakeCore> alive(this);
         co_await await(QStringLiteral("playFile"), path);
-        sounding = true;
+        if (alive) {
+            sounding = true;
+        }
     }
     QCoro::Task<> restartAudioOutput() override
     {
+        const QPointer<FakeCore> alive(this);
         co_await await(QStringLiteral("restartAudioOutput"), {});
-        stalled = false;
+        if (alive) {
+            stalled = false;
+        }
     }
     QCoro::Task<QString> findLyricsJson(QString request) override { co_return co_await await(QStringLiteral("findLyrics"), request); }
     QCoro::Task<QString> playlistJson(QString uri) override { co_return co_await await(QStringLiteral("playlist"), uri); }
@@ -148,6 +162,10 @@ public:
     QCoro::Task<QString> browsePageJson(QString uri, QString) override { co_return co_await await(QStringLiteral("browsePage"), uri); }
     QCoro::Task<QString> homeJson(QString, QString) override { co_return co_await await(QStringLiteral("home"), {}); }
     QCoro::Task<QString> trackRadioJson(QString uri) override { co_return co_await await(QStringLiteral("radio"), uri); }
+    QCoro::Task<QString> audioFeaturesJson(QStringList ids) override
+    {
+        co_return co_await await(QStringLiteral("features"), ids.join(u','));
+    }
 
     void play() override
     {

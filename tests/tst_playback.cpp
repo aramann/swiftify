@@ -296,6 +296,61 @@ private slots:
         QVERIFY(!rig.core.log.mid(logged).contains(QStringLiteral("skip next")));
     }
 
+    void aQueueOfItsOwnGrowsOnlyWhileItIsTheOneThatPlays()
+    {
+        // Given: shuffle on, and a queue a context made
+        Rig rig;
+        rig.player.toggleShuffle();
+        const QList<Song> songs = makeQueue(5);
+        rig.player.playContext(QStringLiteral("flow"), songs.mid(0, 3));
+        rig.finishLoading();
+
+        // Then: it plays in its own order, and only it may add to it
+        QVERIFY(!rig.player.isShuffleEnabled());
+        QCOMPARE(rig.player.queueContext(), QStringLiteral("flow"));
+        QCOMPARE(rig.player.upNext()->count(), 2);
+        QVERIFY(!rig.player.extendContext(QStringLiteral("other"), songs.mid(3)));
+        QVERIFY(rig.player.extendContext(QStringLiteral("flow"), songs.mid(3)));
+        QCOMPARE(rig.player.upNext()->count(), 4);
+        QCOMPARE(rig.player.upNext()->at(3).uri, songs[4].uri);
+
+        // When: anything else is played, the queue is no longer the context's
+        rig.player.play(songs[0], songs);
+        QCOMPARE(rig.player.queueContext(), QString());
+        QVERIFY(!rig.player.extendContext(QStringLiteral("flow"), songs.mid(3)));
+    }
+
+    void aQueueOfItsOwnDropsWhatItQueuedPastTheNext()
+    {
+        Rig rig;
+        const QList<Song> songs = makeQueue(6);
+        rig.player.playContext(QStringLiteral("flow"), songs);
+        rig.finishLoading();
+
+        const QList<Song> dropped = rig.player.trimContext(QStringLiteral("flow"), 1);
+
+        QCOMPARE(dropped.size(), 4);
+        QCOMPARE(dropped.first().uri, songs[2].uri);
+        QCOMPARE(rig.player.upNext()->count(), 1);
+        QCOMPARE(rig.player.upNext()->at(0).uri, songs[1].uri);
+        QVERIFY(rig.player.trimContext(QStringLiteral("other"), 0).isEmpty());
+    }
+
+    void aQueueOfItsOwnIsStillItsOwnAfterARestart()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("settings.ini"));
+        {
+            Rig rig(path);
+            rig.player.playContext(QStringLiteral("flow"), makeQueue(3));
+            rig.finishLoading();
+            QTRY_VERIFY(rig.settings.contains(QStringLiteral("lastPlaybackState")));
+        }
+        Rig rig(path);
+        QCOMPARE(rig.player.queueContext(), QStringLiteral("flow"));
+        QVERIFY(rig.player.extendContext(QStringLiteral("flow"), makeQueue(1)));
+    }
+
     void theQueueStepsOnWithoutAReset()
     {
         Rig rig;

@@ -104,7 +104,7 @@ public:
     /// a launch's command: raise, immersive, close-immersive, play-pause,
     /// next, previous; and the library's pages, for desktop key
     /// bindings and scripted measuring: home, playlists, songs, back,
-    /// "playlist N" for the Nth of the library's playlists, play-recent, and
+    /// "playlist N" for the Nth of the library's playlists, play-recent, flow, and
     /// "setting <reduce-motion|performance|visualizers> <on|off>"
     void handleCommand(const QString &command);
 

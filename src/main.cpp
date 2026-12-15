@@ -28,6 +28,7 @@
 #include "audio/AudioShaping.h"
 #include "core/RustCore.h"
 #include "library/BrowseStore.h"
+#include "station/StationStore.h"
 #include "library/LibraryStore.h"
 #include "library/LocalLibrary.h"
 #include "motion/ScrollMomentum.h"
@@ -353,6 +354,7 @@ int main(int argc, char *argv[])
     SpectrumSource spectrum(&core, &player);
     PlayHistory listeningHistory(PlayHistory::defaultPath());
     PlayTracker listeningTracker(&player, &listeningHistory);
+    StationStore flow(&session, &settings, &library, &browse, &player, &listeningHistory, &errors);
     StatsStore stats(&settings, &session, &network, &listeningHistory, &listeningTracker);
 
     QObject::connect(&instance, &SingleInstance::commandReceived, &app, &AppController::handleCommand);

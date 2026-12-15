@@ -106,6 +106,11 @@ void swiftify_core_home(const SwiftifyCore *core, uint64_t request_id, const cha
 /* the radio spotify makes from a song: completes with json {uri, name,
  * description, artworkUrl} of the playlist it is. */
 void swiftify_core_track_radio(const SwiftifyCore *core, uint64_t request_id, const char *track_uri);
+/* how songs sound, as spotify measured them: ids are bare track ids, comma
+ * separated. completes with json {features: [{id, energy, valence, tempo,
+ * danceability, acousticness, loudness}]}, leaving out songs it has no
+ * measure of. */
+void swiftify_core_audio_features(const SwiftifyCore *core, uint64_t request_id, const char *ids);
 /* logs spotify soloist in as the session's user, as a spotify app does over
  * zeroconf: auth_info is what soloist's getInfo gave. completes with the
  * fields of the addUser to send it, as json: userName, blob, tokenType. */

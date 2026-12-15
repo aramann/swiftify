@@ -500,6 +500,13 @@ async_call!(
     }
 );
 async_call!(
+    /// completes with how songs sound (`ids`: bare track ids, comma
+    /// separated) as json (`audio_features_json`)
+    swiftify_core_audio_features(ids) => |core| {
+        core.audio_features_json(ids).await
+    }
+);
+async_call!(
     /// completes with the fields (json: userName, blob, tokenType) of the
     /// zeroconf addUser that logs soloist, whose getInfo gave `auth_info`, in
     /// as the session's user.

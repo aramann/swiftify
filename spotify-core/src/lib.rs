@@ -1252,6 +1252,13 @@ impl SpotifyCore {
         browse::track_radio_json(&self.session()?, &track_uri).await
     }
 
+    /// how songs sound (bare track ids, comma separated), as json
+    /// `{features: [{id, energy, valence, tempo, ...}]}`
+    pub async fn audio_features_json(&self, ids: String) -> Result<String, String> {
+        let ids: Vec<String> = ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+        browse::audio_features_json(&self.session()?, &ids).await
+    }
+
     pub fn spectrum_levels(&self) -> Vec<f32> {
         self.spectrum.levels()
     }

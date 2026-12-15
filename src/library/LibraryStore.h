@@ -305,6 +305,9 @@ public:
     /// what a library login runs before it counts as done
     QCoro::Task<> loadInitialLibrary();
     void recordSearchPlayback(const Song &song);
+    /// every saved song as far as is known: the list fetched, or the one kept
+    /// from last time while it is fetched again. savedChanged tells of more
+    QList<Song> savedSongList();
 
 signals:
     void destinationChanged();

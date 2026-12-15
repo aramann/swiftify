@@ -1304,6 +1304,7 @@ Flickable {
             {"PlayerStyle", &rig.style}, {"Spectrum", &rig.spectrum},
             {"Soloist", &rig.soloist},
             {"Browse", &rig.browse},
+            {"Station", &rig.flow},
         };
         for (const auto &[name, expected] : singletons) {
             QQmlComponent probe(&rig.engine);

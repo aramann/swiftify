@@ -625,6 +625,20 @@ void LibraryStore::showSavedSongs()
     }
 }
 
+QList<Song> LibraryStore::savedSongList()
+{
+    if (!m_hasLoadedSavedSongs) {
+        if (m_savedSongs->count() == 0) {
+            if (const std::optional<QList<Song>> stored = m_songListCache.load(kSavedSongsCacheKey)) {
+                m_savedSongs->setSongs(*stored);
+                refreshDisplayedSavedSongs();
+            }
+        }
+        detach(loadSavedSongs());
+    }
+    return m_savedSongs->songs();
+}
+
 void LibraryStore::showPlaylists()
 {
     cancelDetailLoads();

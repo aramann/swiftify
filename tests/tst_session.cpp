@@ -21,7 +21,11 @@
 #include "app/ErrorCenter.h"
 #include "app/Settings.h"
 #include "core/Async.h"
+#include "library/BrowseStore.h"
 #include "library/LibraryStore.h"
+#include "playback/PlaybackController.h"
+#include "station/StationStore.h"
+#include "stats/PlayHistory.h"
 #include "spotify/SpotifyJson.h"
 #include "spotify/CredentialStore.h"
 #include "spotify/OAuthFlow.h"
@@ -584,6 +588,99 @@ private slots:
         library.selectPlaylist(mine);
         QTRY_COMPARE(names(), QStringList {QStringLiteral("From The Web Api")});
         QVERIFY(!rig.core.take(QStringLiteral("playlist")));
+    }
+
+    void theFlowMixesNewSongsWithSavedOnesUntilSomethingElsePlays()
+    {
+        // Given: six saved songs, and playback logged in
+        Rig rig;
+        QTemporaryDir directory;
+        Settings settings(directory.filePath(QStringLiteral("swiftify.conf")));
+        LibraryStore library(&rig.session, &settings, &rig.errors);
+        PlaybackController player(&rig.core, &rig.session, &settings, &rig.errors);
+        BrowseStore browse(&rig.session, &settings, &library);
+        PlayHistory history {QString {}};
+        StationStore flow(&rig.session, &settings, &library, &browse, &player, &history, &rig.errors);
+        const auto track = [](const QString &id, const QString &artist) {
+            return QJsonObject {{QStringLiteral("type"), QStringLiteral("track")},
+                                {QStringLiteral("uri"), QStringLiteral("spotify:track:") + id.leftJustified(22, u'0')},
+                                {QStringLiteral("name"), id},
+                                {QStringLiteral("artists"), QJsonArray {QJsonObject {{QStringLiteral("name"), artist}}}}};
+        };
+        QJsonArray saved;
+        for (int index = 0; index < 6; ++index) {
+            saved.append(QJsonObject {{QStringLiteral("added_at"), QStringLiteral("2026-01-01T00:00:00Z")},
+                                      {QStringLiteral("track"), track(QStringLiteral("saved%1").arg(index),
+                                                                      QStringLiteral("Old %1").arg(index))}});
+        }
+        rig.accounts.api.insert(QStringLiteral("/v1/me"), R"({"id":"me","display_name":"Me"})");
+        rig.accounts.api.insert(QStringLiteral("/v1/me/tracks"),
+                                QJsonDocument(QJsonObject {{QStringLiteral("items"), saved},
+                                                           {QStringLiteral("total"), 6}})
+                                    .toJson(QJsonDocument::Compact));
+        rig.storeLibrary(rig.accounts.login(), QStringLiteral("access"), 60);
+        rig.storePlayback(rig.accounts.login(), QStringLiteral("librespot-login"));
+        rig.session.restoreSavedSessions();
+        QTRY_COMPARE(library.profileId(), QStringLiteral("me"));
+        settle();
+        rig.core.take(QStringLiteral("connectStored"))->succeed(QStringLiteral("librespot-login"));
+        QTRY_VERIFY(rig.session.isConnected());
+        library.savedSongList();
+        QTRY_COMPARE(library.savedSongList().size(), 6);
+
+        // When: the flow starts, and spotify makes a radio of each seed
+        flow.start();
+        QVERIFY(flow.isStarting());
+        int radios = 0;
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            settle();
+            if (const auto home = rig.core.take(QStringLiteral("home"))) {
+                home->fail(QStringLiteral("not now"));
+            }
+            if (const auto radio = rig.core.take(QStringLiteral("radio"))) {
+                radio->succeed(QStringLiteral(R"({"uri":"spotify:playlist:radio%1"})").arg(++radios));
+            }
+            if (const auto list = rig.core.take(QStringLiteral("playlist"))) {
+                // new songs by new artists, and a saved one to leave out
+                QJsonArray items {QJsonObject {{QStringLiteral("item"), track(QStringLiteral("saved0"), QStringLiteral("Old 0"))}}};
+                const QString radio = list->argument.section(u':', 2);
+                for (int index = 0; index < 8; ++index) {
+                    items.append(QJsonObject {{QStringLiteral("item"), track(radio + QStringLiteral("n%1").arg(index),
+                                                                             radio + QStringLiteral(" artist %1").arg(index))}});
+                }
+                list->succeed(QString::fromUtf8(QJsonDocument(QJsonObject {{QStringLiteral("items"), items}}).toJson()));
+            }
+            if (const auto features = rig.core.take(QStringLiteral("features"))) {
+                features->succeed(QStringLiteral(R"({"features":[]})"));
+            }
+            return !flow.isStarting();
+        }()), 5000);
+
+        // Then: it plays, two new songs to every saved one or so
+        QVERIFY(flow.isActive());
+        QCOMPARE(player.queueContext(), QString::fromLatin1(StationStore::kContext));
+        QList<Song> queue = player.upNextSongs();
+        queue.prepend(player.currentSong());
+        QCOMPARE(queue.size(), 12);
+        const auto isSaved = [](const Song &song) { return song.name.startsWith(QLatin1StringView("saved")); };
+        QCOMPARE(std::count_if(queue.cbegin(), queue.cend(), isSaved), 4);
+        QSet<QString> uris;
+        for (const Song &song : queue) {
+            uris.insert(song.uri);
+        }
+        QCOMPARE(uris.size(), 12);
+
+        // When: the song playing is turned down, the next one plays and it is out for good
+        const Song first = player.currentSong();
+        flow.dislike(first);
+        QVERIFY(flow.isDisliked(first.uri));
+        QTRY_VERIFY(player.currentSong().uri != first.uri);
+        QVERIFY(flow.isActive());
+
+        // When: something else plays, the flow is over
+        player.playSong(queue.constLast());
+        QVERIFY(!flow.isActive());
+        QVERIFY(!player.extendContext(QString::fromLatin1(StationStore::kContext), {queue.constFirst()}));
     }
 
     void anArtistsTopSongsAreReadThroughThePlaybackSession()

@@ -119,6 +119,7 @@ public:
     QCoro::Task<QString> browsePageJson(QString pageUri, QString locale) override;
     QCoro::Task<QString> homeJson(QString locale, QString timeZone) override;
     QCoro::Task<QString> trackRadioJson(QString trackUri) override;
+    QCoro::Task<QString> audioFeaturesJson(QStringList ids) override;
 
     void play() override;
     void pause() override;

@@ -24,6 +24,7 @@
 #include "library/LocalLibrary.h"
 #include "library/SongListModel.h"
 #include "playback/PlaybackController.h"
+#include "station/StationStore.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -256,6 +257,9 @@ void AppController::handleCommand(const QString &command)
         if (library->recentlyPlayed()->count() > 0) {
             player->playFromModel(library->recentlyPlayed(), 0);
         }
+    } else if (command == QLatin1StringView("flow") && StationStore::instance()) {
+        // songs without end, as the flow on home plays them
+        StationStore::instance()->start();
     } else if (command.startsWith(QLatin1StringView("play-local ")) && LocalLibrary::instance() && player) {
         // a music file of the person's own, by its place in the local files
         SongListModel *songs = LocalLibrary::instance()->songs();

@@ -283,6 +283,12 @@ QCoro::Task<QString> RustCore::trackRadioJson(QString trackUri)
     co_return co_await request([&](quint64 id) { swiftify_core_track_radio(m_core, id, uri.constData()); });
 }
 
+QCoro::Task<QString> RustCore::audioFeaturesJson(QStringList ids)
+{
+    const QByteArray joined = ids.join(u',').toUtf8();
+    co_return co_await request([&](quint64 id) { swiftify_core_audio_features(m_core, id, joined.constData()); });
+}
+
 void RustCore::play() { throwIfError(swiftify_core_play(m_core)); }
 void RustCore::pause() { throwIfError(swiftify_core_pause(m_core)); }
 void RustCore::seek(quint32 positionMs) { throwIfError(swiftify_core_seek(m_core, positionMs)); }

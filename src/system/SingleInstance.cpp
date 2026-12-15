@@ -31,6 +31,7 @@ QString SingleInstance::commandFrom(const QStringList &arguments)
         if (argument == QLatin1StringView("--next")) return QStringLiteral("next");
         if (argument == QLatin1StringView("--previous")) return QStringLiteral("previous");
         if (argument == QLatin1StringView("--stats")) return QStringLiteral("stats");
+        if (argument == QLatin1StringView("--flow")) return QStringLiteral("flow");
     }
     return QStringLiteral("raise");
 }

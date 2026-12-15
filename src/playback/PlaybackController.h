@@ -69,6 +69,8 @@ class PlaybackController : public QObject {
     Q_PROPERTY(RepeatMode repeatMode READ repeatMode NOTIFY repeatModeChanged FINAL)
     Q_PROPERTY(bool canSkipBackward READ canSkipBackward NOTIFY queueChanged FINAL)
     Q_PROPERTY(bool canSkipForward READ canSkipForward NOTIFY queueChanged FINAL)
+    /// who made the queue and may add to it, empty for an ordinary list of songs
+    Q_PROPERTY(QString queueContext READ queueContext NOTIFY queueChanged FINAL)
     Q_PROPERTY(swiftify::SongListModel *upNext READ upNext CONSTANT FINAL)
     Q_PROPERTY(swiftify::SongListModel *userQueue READ userQueue CONSTANT FINAL)
     Q_PROPERTY(swiftify::QueueListModel *queueEntries READ queueEntries CONSTANT FINAL)
@@ -132,6 +134,7 @@ public:
     RepeatMode repeatMode() const { return m_repeatMode; }
     bool canSkipBackward() const;
     bool canSkipForward() const;
+    QString queueContext() const { return m_queueContext; }
     SongListModel *upNext() const { return m_upNext; }
     SongListModel *userQueue() const { return m_userQueueModel; }
     QueueListModel *queueEntries() const { return m_queueEntries; }
@@ -188,6 +191,15 @@ public:
     /// plays the list from its first song with shuffle off
     Q_INVOKABLE void playInOrder(swiftify::SongListModel *model);
     Q_INVOKABLE void playSong(const swiftify::Song &song);
+    /// plays `songs` in their own order as a queue `context` made, which only
+    /// it may add to, until anything else is played
+    void playContext(const QString &context, const QList<Song> &songs);
+    /// adds `songs` to the end of the queue while it is still the one
+    /// `context` made; false when it no longer is
+    bool extendContext(const QString &context, const QList<Song> &songs);
+    /// drops what `context` queued past the next `keep` songs, while the queue
+    /// is still its own; the songs dropped, none when it is not
+    QList<Song> trimContext(const QString &context, int keep);
     /// debugging: plays a song whose load never finishes, so the loading
     /// animation of every visualizer can be watched for as long as wanted.
     /// it waits as a real load does, until paused, skipped or replaced
@@ -326,6 +338,7 @@ private:
     QList<Song> m_userQueue;
     QList<Song> m_history;
     std::optional<Song> m_currentSong;
+    QString m_queueContext;
     /// the last played song belonging to m_queue; stays anchored while user-queued songs play
     std::optional<Song> m_contextSong;
     bool m_playingFromUserQueue = false;

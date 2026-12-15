@@ -33,6 +33,7 @@ StyledMenu {
     property bool allowsPlaylistRemoval: false
     property bool allowsQueueRemoval: false
     readonly property bool saved: Library.savedRevision >= 0 && Library.isSaved(song.uri)
+    readonly property bool turnedDown: Station.tasteRevision >= 0 && Station.isDisliked(song.uri)
     property var editablePlaylists: []
     readonly property bool local: song.isLocalFile
     property Item currentAnchor
@@ -86,6 +87,19 @@ StyledMenu {
                 UiState.burst(saveItem, "hearts")
             }
             Library.toggleSaved(root.song)
+        }
+    }
+    StyledMenuItem {
+        visible: !root.local
+        height: visible ? implicitHeight : 0
+        text: root.turnedDown ? qsTr("Allow in the Flow Again") : qsTr("Keep out of the Flow")
+        symbol: root.turnedDown ? "thumb_up" : "thumb_down"
+        onTriggered: {
+            if (root.turnedDown) {
+                Station.undislike(root.song)
+            } else {
+                Station.dislike(root.song)
+            }
         }
     }
     StyledMenuItem {

@@ -409,6 +409,74 @@ fn plain_text(html: &str) -> String {
         .to_owned()
 }
 
+/// ids asked for in one go: what spotify's own clients send
+const FEATURES_PER_ASK: usize = 100;
+
+/// how a song sounds, as spotify measured it: what the old web api's audio
+/// features gave, now only to its own apps
+#[derive(Serialize)]
+struct Features {
+    id: String,
+    energy: f64,
+    valence: f64,
+    tempo: f64,
+    danceability: f64,
+    acousticness: f64,
+    loudness: f64,
+}
+
+/// how each of `ids` (bare base62 track ids) sounds, as json `{features:
+/// [{id, energy, valence, tempo, danceability, acousticness, loudness}]}`:
+/// the songs spotify has no measure of are left out
+pub async fn audio_features_json(session: &Session, ids: &[String]) -> Result<String, String> {
+    let mut features = Vec::new();
+    for chunk in ids.chunks(FEATURES_PER_ASK) {
+        let wanted: Vec<&str> = chunk
+            .iter()
+            .map(String::as_str)
+            .filter(|id| id.len() == 22 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        let bytes = session
+            .spclient()
+            .request(
+                &Method::GET,
+                &format!("/audio-attributes/v1/audio-features?ids={}&format=json", wanted.join(",")),
+                None,
+                None,
+            )
+            .await
+            .map_err(|error| format!("Spotify would not say how the songs sound: {error}"))?;
+        let answer: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("How the songs sound couldn't be read: {error}"))?;
+        features.extend(read_features(&answer));
+    }
+    Ok(json!({ "features": features }).to_string())
+}
+
+fn read_features(answer: &Value) -> Vec<Features> {
+    let number = |item: &Value, key: &str| item.get(key).and_then(Value::as_f64);
+    answer
+        .get("audio_features")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(Features {
+                id: item.get("id")?.as_str()?.to_owned(),
+                energy: number(item, "energy")?,
+                valence: number(item, "valence")?,
+                tempo: number(item, "tempo").unwrap_or(0.0),
+                danceability: number(item, "danceability").unwrap_or(0.0),
+                acousticness: number(item, "acousticness").unwrap_or(0.0),
+                loudness: number(item, "loudness").unwrap_or(0.0),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,5 +546,20 @@ mod tests {
         assert_eq!(picture(Some(&sources)), "c");
         let small = json!([{"url": "a", "width": 64}, {"url": "b", "width": 160}]);
         assert_eq!(picture(Some(&small)), "b");
+    }
+
+    #[test]
+    fn reads_how_songs_sound() {
+        let answer = json!({"audio_features": [
+            {"id": "4uLU6hMCjMI75M1A2tKUQC", "energy": 0.9, "valence": 0.4, "tempo": 128.0,
+             "danceability": 0.7, "acousticness": 0.01, "loudness": -5.2},
+            null,
+            {"id": "0VjIjW4GlUZAMYd2vXMi3b"}
+        ]});
+        let features = read_features(&answer);
+        assert_eq!(features.len(), 1);
+        assert_eq!(features[0].id, "4uLU6hMCjMI75M1A2tKUQC");
+        assert_eq!(features[0].energy, 0.9);
+        assert_eq!(features[0].tempo, 128.0);
     }
 }

@@ -35,7 +35,6 @@ T.AbstractButton {
     property bool allowsPlaylistRemoval: false
 
     readonly property bool isCurrent: Player.hasSong && Player.currentSong.instanceId === song.instanceId
-    readonly property bool saved: Library.savedRevision >= 0 && Library.isSaved(song.uri)
     readonly property bool expanded: hovered || isCurrent
 
     implicitHeight: 58
@@ -276,49 +275,9 @@ T.AbstractButton {
                 onClicked: SongMenus.openAt(root.song, root.allowsPlaylistRemoval, more)
             }
 
-            IconButton {
-                id: star
+            SaveStar {
                 anchors.verticalCenter: parent.verticalCenter
-                // a file of the person's own cannot be saved to spotify
-                visible: !root.song.isLocalFile
-                symbol: "star"
-                toggled: root.saved
-                size: 28
-                iconSize: 18
-                iconColor: root.saved ? Appearance.colors.primary : Appearance.colors.onSurfaceVariant
-                onClicked: {
-                    if (!root.saved) {
-                        UiState.burst(star, "hearts")
-                        if (!Appearance.performanceMode) {
-                            starPop.restart()
-                        }
-                    }
-                    Library.toggleSaved(root.song)
-                }
-
-                // a sunny pops up behind the star as it is saved
-                MaterialShape {
-                    id: starBurst
-                    anchors.centerIn: parent
-                    width: 40
-                    height: 40
-                    z: -2
-                    opacity: 0
-                    shape: "sunny"
-                    color: Appearance.colors.primaryContainer
-                }
-                ParallelAnimation {
-                    id: starPop
-                    NumberAnimation { target: starBurst; property: "scale"; from: 0.3; to: 1.15; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2 }
-                    NumberAnimation { target: starBurst; property: "spinAngle"; from: -40; to: 40; duration: 520; easing.type: Easing.OutCubic }
-                    SequentialAnimation {
-                        NumberAnimation { target: starBurst; property: "opacity"; from: 0; to: 1; duration: 90 }
-                        PauseAnimation { duration: 200 }
-                        NumberAnimation { target: starBurst; property: "opacity"; to: 0; duration: 260; easing.type: Easing.InCubic }
-                    }
-                }
-
-                tooltip: root.saved ? qsTr("Remove from Favourite Songs") : qsTr("Add to Favourite Songs")
+                song: root.song
             }
 
         }

@@ -294,8 +294,8 @@ Item {
 
             Column {
                 anchors.left: parent.left
-                anchors.right: more.visible ? more.left : parent.right
-                anchors.rightMargin: more.visible ? 4 : 0
+                anchors.right: actions.width > 0 ? actions.left : parent.right
+                anchors.rightMargin: actions.width > 0 ? 4 : 0
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
 
@@ -352,16 +352,46 @@ Item {
                 }
             }
 
-            IconButton {
-                id: more
+            // saving the song is a click away; the rest of what can be done
+            // with it waits behind more, which a narrow bar leaves out
+            Row {
+                id: actions
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                Reveal.shown: Player.hasSong && !root.compact
-                scheme: root.scheme
-                symbol: "more_horiz"
-                size: 28
-                iconSize: 18
-                onClicked: SongMenus.openAt(Player.currentSong, false, more)
+                spacing: 0
+
+                // in the flow, a song can be turned down outright, however
+                // much of it was heard
+                IconButton {
+                    id: dislike
+                    anchors.verticalCenter: parent.verticalCenter
+                    Reveal.shown: Station.active && Player.hasSong && !Player.currentSong.isLocalFile
+                    scheme: root.scheme
+                    symbol: "thumb_down"
+                    size: 28
+                    iconSize: 18
+                    tooltip: qsTr("Not for Me")
+                    onClicked: {
+                        Station.dislike(Player.currentSong)
+                        UiState.toastRequested(qsTr("Won't play in the Flow again"))
+                    }
+                }
+                SaveStar {
+                    anchors.verticalCenter: parent.verticalCenter
+                    scheme: root.scheme
+                    song: Player.currentSong
+                    visible: Player.hasSong && !song.isLocalFile
+                }
+                IconButton {
+                    id: more
+                    anchors.verticalCenter: parent.verticalCenter
+                    Reveal.shown: Player.hasSong && !root.compact
+                    scheme: root.scheme
+                    symbol: "more_horiz"
+                    size: 28
+                    iconSize: 18
+                    onClicked: SongMenus.openAt(Player.currentSong, false, more)
+                }
             }
         }
 

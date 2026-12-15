@@ -52,7 +52,8 @@ QByteArray encode(const QList<Song> &queue, const QList<Song> &shuffled,
                   const QList<Song> &userQueue, const QList<Song> &history,
                   const Song &current, const std::optional<Song> &contextSong,
                   bool playingFromUserQueue,
-                  quint32 positionMs, quint32 durationMs, bool shuffle, int repeat)
+                  quint32 positionMs, quint32 durationMs, bool shuffle, int repeat,
+                  const QString &context)
 {
     if (!restorable(current)) return {};
     const Song &anchor = playingFromUserQueue && contextSong ? *contextSong : current;
@@ -103,6 +104,7 @@ QByteArray encode(const QList<Song> &queue, const QList<Song> &shuffled,
         {QStringLiteral("repeat"), std::clamp(repeat, 0, 2)}};
     if (!queued.isEmpty()) state.insert(QStringLiteral("userQueue"), queued);
     if (playingFromUserQueue) state.insert(QStringLiteral("currentSong"), current.toJson());
+    if (!context.isEmpty()) state.insert(QStringLiteral("context"), context);
     const QByteArray bytes = QJsonDocument(state).toJson(QJsonDocument::Compact);
     return bytes.size() <= maximumBytes ? bytes : QByteArray();
 }
@@ -171,6 +173,7 @@ std::optional<Snapshot> decode(const QByteArray &bytes)
     if (state.durationMs > 0) state.positionMs = std::min(state.positionMs, state.durationMs);
     state.shuffle = object.value(QStringLiteral("shuffle")).toBool();
     state.repeat = std::clamp(object.value(QStringLiteral("repeat")).toInt(), 0, 2);
+    state.context = object.value(QStringLiteral("context")).toString();
     return state;
 }
 

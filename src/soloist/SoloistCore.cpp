@@ -1243,6 +1243,11 @@ QCoro::Task<QString> SoloistCore::trackRadioJson(QString trackUri)
     co_return co_await m_fallback->trackRadioJson(trackUri);
 }
 
+QCoro::Task<QString> SoloistCore::audioFeaturesJson(QStringList ids)
+{
+    co_return co_await m_fallback->audioFeaturesJson(ids);
+}
+
 void SoloistCore::setStreamQuality(int kbps)
 {
     m_fallback->setStreamQuality(kbps);
