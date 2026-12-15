@@ -96,6 +96,16 @@ void swiftify_core_playlist_json(const SwiftifyCore *core, uint64_t request_id,
  * /v1/artists/{id}/top-tracks response. */
 void swiftify_core_artist_top_tracks_json(const SwiftifyCore *core, uint64_t request_id,
                                           const char *artist_uri);
+/* spotify's own home and categories, read from pathfinder as its apps read
+ * them; the web api has none of them for apps made since november 2024.
+ * locale is an Accept-Language value (empty for the account's), time_zone
+ * an IANA name. each completes with flat json, see browse.rs. */
+void swiftify_core_browse_categories(const SwiftifyCore *core, uint64_t request_id, const char *locale);
+void swiftify_core_browse_page(const SwiftifyCore *core, uint64_t request_id, const char *uri, const char *locale);
+void swiftify_core_home(const SwiftifyCore *core, uint64_t request_id, const char *locale, const char *time_zone);
+/* the radio spotify makes from a song: completes with json {uri, name,
+ * description, artworkUrl} of the playlist it is. */
+void swiftify_core_track_radio(const SwiftifyCore *core, uint64_t request_id, const char *track_uri);
 /* logs spotify soloist in as the session's user, as a spotify app does over
  * zeroconf: auth_info is what soloist's getInfo gave. completes with the
  * fields of the addUser to send it, as json: userName, blob, tokenType. */

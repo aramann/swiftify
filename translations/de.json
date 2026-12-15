@@ -698,5 +698,10 @@
   "Couldn't unpack the download. %1": "Download konnte nicht entpackt werden. %1",
   "The download isn't signed by Spotify (%1).": "Der Download ist nicht von Spotify signiert (%1).",
   "The downloaded Soloist doesn't run on this computer.": "Der heruntergeladene Soloist läuft auf diesem Computer nicht.",
-  "Couldn't move the download into place.": "Download konnte nicht installiert werden."
+  "Couldn't move the download into place.": "Download konnte nicht installiert werden.",
+  "Picked for You": "Für dich ausgewählt",
+  "Go to Song Radio": "Zum Song-Radio",
+  "Couldn't Open This Category": "Kategorie konnte nicht geöffnet werden",
+  "%1 Radio": "%1-Radio",
+  "Connect playback in Settings to browse Spotify.": "Verbinde die Wiedergabe in den Einstellungen, um Spotify zu durchstöbern."
 }

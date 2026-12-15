@@ -256,6 +256,33 @@ QCoro::Task<QString> RustCore::soloistAddUserJson(QString authInfo)
     co_return co_await request([&](quint64 id) { swiftify_core_soloist_add_user(m_core, id, info.constData()); });
 }
 
+QCoro::Task<QString> RustCore::browseCategoriesJson(QString locale)
+{
+    const QByteArray language = locale.toUtf8();
+    co_return co_await request([&](quint64 id) { swiftify_core_browse_categories(m_core, id, language.constData()); });
+}
+
+QCoro::Task<QString> RustCore::browsePageJson(QString pageUri, QString locale)
+{
+    const QByteArray uri = pageUri.toUtf8();
+    const QByteArray language = locale.toUtf8();
+    co_return co_await request(
+        [&](quint64 id) { swiftify_core_browse_page(m_core, id, uri.constData(), language.constData()); });
+}
+
+QCoro::Task<QString> RustCore::homeJson(QString locale, QString timeZone)
+{
+    const QByteArray language = locale.toUtf8();
+    const QByteArray zone = timeZone.toUtf8();
+    co_return co_await request([&](quint64 id) { swiftify_core_home(m_core, id, language.constData(), zone.constData()); });
+}
+
+QCoro::Task<QString> RustCore::trackRadioJson(QString trackUri)
+{
+    const QByteArray uri = trackUri.toUtf8();
+    co_return co_await request([&](quint64 id) { swiftify_core_track_radio(m_core, id, uri.constData()); });
+}
+
 void RustCore::play() { throwIfError(swiftify_core_play(m_core)); }
 void RustCore::pause() { throwIfError(swiftify_core_pause(m_core)); }
 void RustCore::seek(quint32 positionMs) { throwIfError(swiftify_core_seek(m_core, positionMs)); }

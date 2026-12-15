@@ -43,6 +43,11 @@ Flickable {
 
     OverscrollStretch { target: root }
 
+    Component.onCompleted: {
+        Browse.loadHome()
+        Browse.loadCategories()
+    }
+
     /// whether something `top` down the page and `height` tall is in sight,
     /// or within `slack` of it
     function reaches(top: real, height: real, slack: real): bool {
@@ -363,7 +368,21 @@ Flickable {
             }
         }
 
+        // spotify's own shelves: mixes, discover weekly, stations, what's
+        // like what was played, new releases
+        Repeater {
+            model: Browse.homeSections
 
+            BrowseShelf {
+                required property var modelData
+                required property int index
+                width: root.width
+                section: modelData
+                position: index
+                onScreen: root.reaches(column.y + y, height, 0)
+                nearScreen: root.reaches(column.y + y, height, root.height / 2)
+            }
+        }
 
         Shelf {
             width: root.width
@@ -479,14 +498,21 @@ Flickable {
             symbol: "explore"
             iconShape: "clover8"
             rowHeight: 120
-            model: genres.featured
+            // spotify's categories once read, the featured few until then
+            readonly property bool spotify: Browse.categories.length > 0
+            showsSeeAll: spotify
+            onSeeAll: Library.showSearch()
+            model: spotify ? Browse.categories : genres.featured
             delegate: GenreCard {
                 required property var modelData
-                name: modelData.name
-                symbol: modelData.symbol
-                startColor: modelData.start
-                endColor: modelData.end
-                onClicked: root.openGenre(name)
+                readonly property bool spotify: modelData.uri !== undefined
+                name: spotify ? modelData.title : modelData.name
+                translated: !spotify
+                symbol: spotify ? "" : modelData.symbol
+                startColor: spotify ? (modelData.color.length > 0 ? modelData.color : Appearance.colors.primary) : modelData.start
+                endColor: spotify ? startColor : modelData.end
+                artworkUrl: spotify ? modelData.artworkUrl : ""
+                onClicked: spotify ? Library.showCategory(modelData.uri, modelData.title, modelData.color) : root.openGenre(name)
             }
         }
     }

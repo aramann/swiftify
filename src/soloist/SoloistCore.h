@@ -115,6 +115,10 @@ public:
     QCoro::Task<QString> playlistJson(QString playlistUri) override;
     QCoro::Task<QString> artistTopTracksJson(QString artistUri) override;
     QCoro::Task<QString> soloistAddUserJson(QString authInfo) override;
+    QCoro::Task<QString> browseCategoriesJson(QString locale) override;
+    QCoro::Task<QString> browsePageJson(QString pageUri, QString locale) override;
+    QCoro::Task<QString> homeJson(QString locale, QString timeZone) override;
+    QCoro::Task<QString> trackRadioJson(QString trackUri) override;
 
     void play() override;
     void pause() override;

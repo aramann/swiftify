@@ -30,6 +30,7 @@
 #include <QCollator>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QQmlEngine>
 #include <QCoroTimer>
@@ -121,6 +122,7 @@ bool LibraryStore::Destination::operator==(const Destination &other) const
     case Page::Playlist: return playlistId == other.playlistId;
     case Page::Album: return album.id == other.album.id;
     case Page::Artist: return artist.id == other.artist.id;
+    case Page::Category: return category.uri == other.category.uri;
     default: return true;
     }
 }
@@ -563,6 +565,9 @@ void LibraryStore::goBack()
                                         [&](const Playlist &playlist) { return playlist.id == destination.playlistId; });
         if (found != m_playlistList.end()) {
             selectPlaylist(*found);
+        } else if (destination.playlist.isValid()) {
+            // one of spotify's, or someone else's: as it was opened
+            selectPlaylist(destination.playlist);
         } else {
             showPlaylists();
         }
@@ -570,6 +575,9 @@ void LibraryStore::goBack()
     }
     case Page::Album: selectAlbum(destination.album); break;
     case Page::Artist: selectArtist(destination.artist); break;
+    case Page::Category:
+        showCategory(destination.category.uri, destination.category.title, destination.category.color);
+        break;
     }
 }
 
@@ -838,6 +846,47 @@ void LibraryStore::goToAlbum(const Song &song)
 void LibraryStore::goToArtist(const Song &song)
 {
     detach(runSongNavigation(song, false));
+}
+
+void LibraryStore::showCategory(const QString &uri, const QString &title, const QString &color)
+{
+    cancelDetailLoads();
+    Destination destination {Page::Category};
+    destination.category = {uri, title, color};
+    navigate(destination);
+}
+
+void LibraryStore::openSongRadio(const Song &song)
+{
+    if (song.isLocalFile() || song.uri.isEmpty()) {
+        return;
+    }
+    detach(runSongRadio(song));
+}
+
+QCoro::Task<> LibraryStore::runSongRadio(Song song)
+{
+    try {
+        co_await m_session->ensureFreshPlaybackConnection();
+        const QJsonObject radio = QJsonDocument::fromJson((co_await m_session->core()->trackRadioJson(song.uri)).toUtf8()).object();
+        Playlist playlist;
+        playlist.uri = radio.value(QLatin1String("uri")).toString();
+        playlist.id = playlist.uri.section(QLatin1Char(':'), 2);
+        playlist.name = radio.value(QLatin1String("name")).toString();
+        if (playlist.name.isEmpty()) {
+            playlist.name = tr("%1 Radio").arg(song.name);
+        }
+        playlist.description = radio.value(QLatin1String("description")).toString();
+        playlist.artworkUrl = QUrl(radio.value(QLatin1String("artworkUrl")).toString());
+        playlist.ownerName = QStringLiteral("Spotify");
+        if (!playlist.isValid()) {
+            throw SpotifyError::invalidData(QStringLiteral("Spotify has no radio for this song."));
+        }
+        selectPlaylist(playlist);
+    } catch (const Cancelled &) {
+    } catch (const SpotifyError &error) {
+        reportError(QStringLiteral("Opening the radio of %1").arg(song.uri), error.message());
+    }
 }
 
 QCoro::Task<> LibraryStore::runSongNavigation(Song song, bool toAlbum)

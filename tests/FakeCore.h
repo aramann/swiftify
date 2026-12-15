@@ -144,6 +144,10 @@ public:
     {
         co_return co_await await(QStringLiteral("soloistAddUser"), authInfo);
     }
+    QCoro::Task<QString> browseCategoriesJson(QString) override { co_return co_await await(QStringLiteral("categories"), {}); }
+    QCoro::Task<QString> browsePageJson(QString uri, QString) override { co_return co_await await(QStringLiteral("browsePage"), uri); }
+    QCoro::Task<QString> homeJson(QString, QString) override { co_return co_await await(QStringLiteral("home"), {}); }
+    QCoro::Task<QString> trackRadioJson(QString uri) override { co_return co_await await(QStringLiteral("radio"), uri); }
 
     void play() override
     {

@@ -706,5 +706,10 @@
   "Couldn't unpack the download. %1": "Не удалось распаковать загрузку. %1",
   "The download isn't signed by Spotify (%1).": "Загрузка не подписана Spotify (%1).",
   "The downloaded Soloist doesn't run on this computer.": "Скачанный Soloist не запускается на этом компьютере.",
-  "Couldn't move the download into place.": "Не удалось установить загрузку."
+  "Couldn't move the download into place.": "Не удалось установить загрузку.",
+  "Picked for You": "Подборка для тебя",
+  "Go to Song Radio": "Перейти к радио по треку",
+  "Couldn't Open This Category": "Не удалось открыть категорию",
+  "%1 Radio": "%1: радио",
+  "Connect playback in Settings to browse Spotify.": "Подключите воспроизведение в настройках, чтобы смотреть подборки Spotify."
 }

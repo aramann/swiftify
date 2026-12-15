@@ -121,6 +121,13 @@ StyledMenu {
         onTriggered: UiState.goToArtist(root.song)
     }
     StyledMenuItem {
+        visible: !root.local && root.song.uri.startsWith("spotify:track:")
+        height: visible ? implicitHeight : 0
+        text: qsTr("Go to Song Radio")
+        symbol: "radio"
+        onTriggered: Library.openSongRadio(root.song)
+    }
+    StyledMenuItem {
         visible: !root.local && root.song.shareUrl.length > 0
         height: visible ? implicitHeight : 0
         text: qsTr("Copy Link")

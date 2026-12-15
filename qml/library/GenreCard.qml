@@ -22,7 +22,9 @@ import QtQuick.Templates as T
 import Swiftify
 
 // a genre to explore: a two-colour gradient with a big faint shape of its
-// own cut off by the corner, its symbol on it, turning when hovered.
+// own cut off by the corner, its symbol on it, turning when hovered. one of
+// spotify's categories is its own colour, with its cover tilted in the
+// corner, as spotify shows them.
 T.AbstractButton {
     id: root
 
@@ -30,6 +32,12 @@ T.AbstractButton {
     property string symbol
     property color startColor
     property color endColor
+    /// a spotify category's cover; with one, the card is startColor alone
+    property url artworkUrl
+    readonly property bool hasArtwork: artworkUrl.toString().length > 0
+    /// the name is one of the featured genres', translated here; spotify's
+    /// come in the app's language already
+    property bool translated: true
 
     readonly property list<string> shapes: ["flower", "cookie9", "clover4", "sunny", "puffy", "ghostish", "bun",
                                             "heart", "softBoom", "pixelCircle", "clover8", "gem", "arch", "fan"]
@@ -75,10 +83,11 @@ T.AbstractButton {
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0; color: root.startColor }
-                    GradientStop { position: 1; color: root.endColor }
+                    GradientStop { position: 1; color: root.hasArtwork ? root.startColor : root.endColor }
                 }
 
                 MaterialShape {
+                    visible: !root.hasArtwork
                     x: parent.width - 100
                     y: -16
                     width: 136
@@ -106,6 +115,37 @@ T.AbstractButton {
                         color: Qt.rgba(1, 1, 1, 0.34)
                     }
                 }
+
+                // the cover leans out past the corner and is cut by the
+                // card's own rounding, worked out in one shader pass
+                Image {
+                    id: cover
+                    visible: false
+                    asynchronous: true
+                    readonly property int side: Math.ceil(art.artSide * Math.max(1, Screen.devicePixelRatio) / 32) * 32
+                    source: root.hasArtwork ? "image://art/" + encodeURIComponent(root.artworkUrl.toString()) : ""
+                    sourceSize: Qt.size(side, side)
+                }
+
+                ShaderEffect {
+                    id: art
+                    anchors.fill: parent
+                    visible: root.hasArtwork && cover.status === Image.Ready
+                    property variant source: cover
+                    property size itemSize: Qt.size(width, height)
+                    property real radius: Appearance.sizes.artworkRadius
+                    readonly property real artSide: Math.round(root.height * 0.66)
+                    property point artCenter: Qt.point(width - artSide * 0.3, height - artSide * 0.3)
+                    property real artRadius: 6
+                    property real angle: (root.hovered ? 30 : 25) * Math.PI / 180
+                    property real shadowStrength: 0.35
+                    fragmentShader: "qrc:/shaders/category_art.frag.qsb"
+
+                    Behavior on angle {
+                        enabled: !Appearance.performanceMode
+                        Bounce {}
+                    }
+                }
             }
         }
     }
@@ -113,9 +153,14 @@ T.AbstractButton {
     contentItem: Item {
         StyledText {
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
+            anchors.bottom: root.hasArtwork ? undefined : parent.bottom
+            anchors.top: root.hasArtwork ? parent.top : undefined
             anchors.margins: 14
-                text: qsTranslate("Genres", root.name)
+            width: parent.width - 28
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            text: root.translated ? qsTranslate("Genres", root.name) : root.name
             color: "white"
             font.pixelSize: Appearance.fontSize.larger
             font.weight: Font.Bold

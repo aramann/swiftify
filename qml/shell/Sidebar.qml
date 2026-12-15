@@ -32,6 +32,10 @@ Item {
         || (Library.profileId.length > 0 && menuPlaylist.ownerId === Library.profileId)
 
     function isSelected(page: int): bool {
+        // a category is reached from search
+        if (page === Library.Page.Search && Library.page === Library.Page.Category) {
+            return true
+        }
         return Library.page === page
     }
 

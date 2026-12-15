@@ -104,6 +104,11 @@ class LibraryStore : public QObject {
     Q_PROPERTY(bool selectedPlaylistEditable READ isSelectedPlaylistEditable NOTIFY selectedPlaylistChanged FINAL)
     Q_PROPERTY(swiftify::Album currentAlbum READ currentAlbum NOTIFY destinationChanged FINAL)
     Q_PROPERTY(swiftify::Artist currentArtist READ currentArtist NOTIFY destinationChanged FINAL)
+    /// the spotify category showing (Page::Category): its page uri, title
+    /// and colour
+    Q_PROPERTY(QString categoryUri READ categoryUri NOTIFY destinationChanged FINAL)
+    Q_PROPERTY(QString categoryTitle READ categoryTitle NOTIFY destinationChanged FINAL)
+    Q_PROPERTY(QString categoryColor READ categoryColor NOTIFY destinationChanged FINAL)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY destinationChanged FINAL)
     /// how many destinations back goes through; the page host keeps one
     /// page for each, so going back shows the page as it was left
@@ -161,7 +166,7 @@ class LibraryStore : public QObject {
 public:
     /// LocalFiles is the grid of playlists made on this computer, opening on
     /// LocalTracks, every music file of the person's own as a list
-    enum class Page { Home, Search, Songs, Playlists, PinnedPlaylists, Playlist, Album, Artist, LocalFiles, LocalTracks, Stats };
+    enum class Page { Home, Search, Songs, Playlists, PinnedPlaylists, Playlist, Album, Artist, LocalFiles, LocalTracks, Stats, Category };
     Q_ENUM(Page)
     enum class SortOrder { Playlist, Title, Artist, Album, Duration };
     Q_ENUM(SortOrder)
@@ -184,6 +189,9 @@ public:
     bool isSelectedPlaylistEditable() const;
     Album currentAlbum() const { return m_destination.album; }
     Artist currentArtist() const { return m_destination.artist; }
+    QString categoryUri() const { return m_destination.category.uri; }
+    QString categoryTitle() const { return m_destination.category.title; }
+    QString categoryColor() const { return m_destination.category.color; }
     bool canGoBack() const { return !m_history.isEmpty(); }
     int historyDepth() const { return int(m_history.size()); }
 
@@ -262,6 +270,10 @@ public:
     Q_INVOKABLE void selectArtist(const swiftify::Artist &artist);
     Q_INVOKABLE void goToAlbum(const swiftify::Song &song);
     Q_INVOKABLE void goToArtist(const swiftify::Song &song);
+    /// a category of spotify's, from Browse
+    Q_INVOKABLE void showCategory(const QString &uri, const QString &title, const QString &color);
+    /// opens the radio spotify makes from a song: a playlist of its own
+    Q_INVOKABLE void openSongRadio(const swiftify::Song &song);
     Q_INVOKABLE void goBack();
 
     // --- library ---------------------------------------------------------------------
@@ -316,6 +328,11 @@ private:
         Artist artist;
         /// as opened, for a playlist from search that is not in the library
         Playlist playlist;
+        struct {
+            QString uri;
+            QString title;
+            QString color;
+        } category;
 
         bool operator==(const Destination &other) const;
     };
@@ -357,6 +374,7 @@ private:
     QCoro::Task<> runPlaylistLoad(Playlist playlist, CancelToken token);
     QCoro::Task<> runAlbumLoad(Album album, CancelToken token);
     QCoro::Task<> runArtistLoad(Artist artist, CancelToken token);
+    QCoro::Task<> runSongRadio(Song song);
     QCoro::Task<> runSearch(QString query, CancelToken token);
     QCoro::Task<> runToggleSaved(Song song, bool shouldSave, quint64 generation);
     QCoro::Task<> runSongNavigation(Song song, bool toAlbum);

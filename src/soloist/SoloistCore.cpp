@@ -1223,6 +1223,26 @@ QCoro::Task<QString> SoloistCore::soloistAddUserJson(QString authInfo)
     co_return co_await m_fallback->soloistAddUserJson(authInfo);
 }
 
+QCoro::Task<QString> SoloistCore::browseCategoriesJson(QString locale)
+{
+    co_return co_await m_fallback->browseCategoriesJson(locale);
+}
+
+QCoro::Task<QString> SoloistCore::browsePageJson(QString pageUri, QString locale)
+{
+    co_return co_await m_fallback->browsePageJson(pageUri, locale);
+}
+
+QCoro::Task<QString> SoloistCore::homeJson(QString locale, QString timeZone)
+{
+    co_return co_await m_fallback->homeJson(locale, timeZone);
+}
+
+QCoro::Task<QString> SoloistCore::trackRadioJson(QString trackUri)
+{
+    co_return co_await m_fallback->trackRadioJson(trackUri);
+}
+
 void SoloistCore::setStreamQuality(int kbps)
 {
     m_fallback->setStreamQuality(kbps);

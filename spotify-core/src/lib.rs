@@ -43,12 +43,14 @@ use serde::Serialize;
 use tokio::{sync::watch, time::timeout};
 
 mod artist;
+mod browse;
 mod dsp;
 mod file_playback;
 pub mod lyrics;
 pub mod live_input;
 pub mod local;
 mod output;
+mod pathfinder;
 mod playlist;
 mod spectrum;
 pub mod zeroconf;
@@ -1223,6 +1225,31 @@ impl SpotifyCore {
     /// the web api's top tracks response, which spotify took away
     pub async fn artist_top_tracks_json(&self, artist_uri: String) -> Result<String, String> {
         artist::artist_top_tracks_json(&self.session()?, &artist_uri).await
+    }
+
+    /// spotify's categories ("browse all"), as json `{categories: [{uri,
+    /// title, color, artworkUrl}]}`, titled in `locale`
+    pub async fn browse_categories_json(&self, locale: String) -> Result<String, String> {
+        browse::categories_json(&self.session()?, &locale).await
+    }
+
+    /// a category's page (`spotify:page:…`), as json `{title, color,
+    /// sections: [{uri, title, items: [{kind, uri, name, subtitle,
+    /// artworkUrl, color}]}]}`
+    pub async fn browse_page_json(&self, uri: String, locale: String) -> Result<String, String> {
+        browse::page_json(&self.session()?, &uri, &locale).await
+    }
+
+    /// spotify's home for the account, shaped as a category's page, with
+    /// its greeting
+    pub async fn home_json(&self, locale: String, time_zone: String) -> Result<String, String> {
+        browse::home_json(&self.session()?, &locale, &time_zone).await
+    }
+
+    /// the radio spotify makes from a song, as json `{uri, name,
+    /// description, artworkUrl}`
+    pub async fn track_radio_json(&self, track_uri: String) -> Result<String, String> {
+        browse::track_radio_json(&self.session()?, &track_uri).await
     }
 
     pub fn spectrum_levels(&self) -> Vec<f32> {

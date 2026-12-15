@@ -27,6 +27,7 @@
 #include "artwork/ArtworkCache.h"
 #include "audio/AudioShaping.h"
 #include "core/RustCore.h"
+#include "library/BrowseStore.h"
 #include "library/LibraryStore.h"
 #include "library/LocalLibrary.h"
 #include "motion/ScrollMomentum.h"
@@ -339,6 +340,7 @@ int main(int argc, char *argv[])
     DiscordPresence discord(&player, &settings);
     LibraryStore library(&session, &settings, &errors);
     library.attachPlayer(&player);
+    BrowseStore browse(&session, &settings, &library);
     AudioShaping sound(&core, &settings, &session);
     LocalLibrary localFiles(&settings);
     library.attachLocalFiles(&localFiles);

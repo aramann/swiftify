@@ -475,6 +475,31 @@ async_call!(
     }
 );
 async_call!(
+    /// completes with spotify's categories as json (`browse_categories_json`)
+    swiftify_core_browse_categories(locale) => |core| {
+        core.browse_categories_json(locale).await
+    }
+);
+async_call!(
+    /// completes with a category's page as json (`browse_page_json`)
+    swiftify_core_browse_page(uri, locale) => |core| {
+        core.browse_page_json(uri, locale).await
+    }
+);
+async_call!(
+    /// completes with spotify's home for the account as json (`home_json`)
+    swiftify_core_home(locale, time_zone) => |core| {
+        core.home_json(locale, time_zone).await
+    }
+);
+async_call!(
+    /// completes with the radio spotify makes from a song as json
+    /// (`track_radio_json`)
+    swiftify_core_track_radio(track_uri) => |core| {
+        core.track_radio_json(track_uri).await
+    }
+);
+async_call!(
     /// completes with the fields (json: userName, blob, tokenType) of the
     /// zeroconf addUser that logs soloist, whose getInfo gave `auth_info`, in
     /// as the session's user.

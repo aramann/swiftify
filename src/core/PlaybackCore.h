@@ -73,6 +73,16 @@ public:
     /// that log spotify soloist in as the session's user; `authInfo` is what
     /// its getInfo gave. throws SpotifyError
     virtual QCoro::Task<QString> soloistAddUserJson(QString authInfo) = 0;
+    /// spotify's own home and categories, read through the session as its
+    /// apps read them (the web api has none of them for apps made since
+    /// november 2024), as flat json (spotify-core's browse.rs). `locale` is
+    /// an Accept-Language value, `timeZone` an iana name. throw SpotifyError
+    virtual QCoro::Task<QString> browseCategoriesJson(QString locale) = 0;
+    virtual QCoro::Task<QString> browsePageJson(QString pageUri, QString locale) = 0;
+    virtual QCoro::Task<QString> homeJson(QString locale, QString timeZone) = 0;
+    /// the radio spotify makes from a song: json {uri, name, description,
+    /// artworkUrl} of the playlist it is. throws SpotifyError
+    virtual QCoro::Task<QString> trackRadioJson(QString trackUri) = 0;
 
     virtual void play() = 0;
     virtual void pause() = 0;

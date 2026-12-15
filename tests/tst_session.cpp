@@ -1041,6 +1041,32 @@ private slots:
         QCOMPARE(rig.library.page(), LibraryStore::Page::Search);
         QCOMPARE(rig.library.searchQuery(), QString());
     }
+
+    void backFromASpotifyPlaylistReturnsToItsCategory()
+    {
+        // Given: a category's playlist, made by spotify, opened from search
+        LibraryRig rig;
+        signIn(rig);
+        rig.library.showSearch();
+        rig.library.showCategory(QStringLiteral("spotify:page:made-for-you"), QStringLiteral("Made For You"),
+                                 QStringLiteral("#1e3264"));
+        Playlist daylist;
+        daylist.id = QStringLiteral("37i9dQZF1EP6YuccBxUcC1");
+        daylist.uri = QStringLiteral("spotify:playlist:37i9dQZF1EP6YuccBxUcC1");
+        daylist.name = QStringLiteral("daylist");
+        rig.library.selectPlaylist(daylist);
+        rig.library.selectAlbum(Album {QStringLiteral("6eUW0wxWtzkFdaEFsTJto6"), QStringLiteral("Album")});
+
+        // When, then: back goes through each, one step at a time
+        rig.library.goBack();
+        QCOMPARE(rig.library.page(), LibraryStore::Page::Playlist);
+        QCOMPARE(rig.library.selectedPlaylist().name, QStringLiteral("daylist"));
+        rig.library.goBack();
+        QCOMPARE(rig.library.page(), LibraryStore::Page::Category);
+        QCOMPARE(rig.library.categoryUri(), QStringLiteral("spotify:page:made-for-you"));
+        rig.library.goBack();
+        QCOMPARE(rig.library.page(), LibraryStore::Page::Search);
+    }
 };
 
 QTEST_GUILESS_MAIN(SessionTest)

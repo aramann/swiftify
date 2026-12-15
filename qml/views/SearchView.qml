@@ -33,6 +33,13 @@ Flickable {
     readonly property bool empty: Library.searchQuery.trim().length === 0
 
     contentHeight: column.implicitHeight + 24 + Appearance.sizes.playerBarClearance
+
+    Component.onCompleted: {
+        // a flickable starts at 0, under the top bar, unless its content is
+        // short enough to settle back to its margin
+        contentY = -topMargin
+        Browse.loadCategories()
+    }
     ScrollBar.vertical: StyledScrollBar { topPadding: 3 + Appearance.sizes.topBarHeight }
 
     OverscrollStretch { target: root }
@@ -112,8 +119,22 @@ Flickable {
                 width: root.width - 2 * root.margin
                 spacing: 16
 
+                // spotify's own, once read; the featured few until then, or
+                // if spotify can't be asked
                 Repeater {
-                    model: genres.featured
+                    model: Browse.categories.length > 0 ? Browse.categories : []
+
+                    GenreCard {
+                        required property var modelData
+                        name: modelData.title
+                        translated: false
+                        startColor: modelData.color.length > 0 ? modelData.color : Appearance.colors.primary
+                        artworkUrl: modelData.artworkUrl
+                        onClicked: Library.showCategory(modelData.uri, modelData.title, modelData.color)
+                    }
+                }
+                Repeater {
+                    model: Browse.categories.length > 0 || Browse.loadingCategories ? [] : genres.featured
 
                     GenreCard {
                         required property var modelData
