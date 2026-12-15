@@ -29,6 +29,7 @@
 #include "library/CollectionModels.h"
 #include "library/LibraryStore.h"
 #include "library/LocalLibrary.h"
+#include "motion/WheelScroll.h"
 #include "playback/PlaybackController.h"
 #include "render/SpectrumItem.h"
 #include "render/SpectrumSource.h"
@@ -985,6 +986,86 @@ private slots:
     /// be out of sight: one never given to the platform (drawn through
     /// QQuickRenderControl) is seen, one hidden is not; and the attached
     /// property goes by the window whatever it is written on
+    /// a mouse's wheel moves a list by the lines each notch asks for, the
+    /// same for every notch however fast they come, eased over the frames
+    /// after; at its end the list lets a notch on to the one around it
+    void aWheelNotchScrollsByTheLinesItAsksFor()
+    {
+        Rig rig;
+        WheelScroll wheel;
+        qApp->installEventFilter(&wheel);
+        QQmlComponent component(&rig.engine);
+        component.setData(R"(import QtQuick
+Flickable {
+    id: outer
+    objectName: "outer"
+    width: 300; height: 400
+    contentHeight: 4000
+    property int started: 0
+    property int ended: 0
+    onMovementStarted: started++
+    onMovementEnded: ended++
+    Flickable {
+        objectName: "inner"
+        width: 300; height: 100
+        contentWidth: 1200
+        flickableDirection: Flickable.HorizontalFlick
+    }
+})", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *outer = qobject_cast<QQuickItem *>(object.get());
+        outer->setParentItem(rig.window->contentItem());
+        auto *inner = outer->findChild<QQuickItem *>(QStringLiteral("inner"));
+        QVERIFY(inner);
+        Rig::settle();
+
+        const auto notch = [&](int lines, QPointF at = {150, 300}) {
+            // as macos gives a notch: lines times twenty pixels, and 120 however many
+            QWheelEvent event(at, rig.window->mapToGlobal(at), QPoint(0, -20 * lines), QPoint(0, lines > 0 ? -120 : 120), Qt::NoButton,
+                              Qt::NoModifier, Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized);
+            QCoreApplication::sendEvent(rig.window.get(), &event);
+            return event.isAccepted();
+        };
+        const auto glide = [&] {
+            for (int frame = 0; frame < 60; ++frame) {
+                rig.render();
+                QTest::qWait(8);
+            }
+        };
+
+        // a notch of three lines, three lines down
+        QVERIFY(notch(3));
+        glide();
+        QCOMPARE(outer->property("contentY").toReal(), 3 * WheelScroll::kLinePixels);
+        QCOMPARE(outer->property("started").toInt(), 1);
+        QCOMPARE(outer->property("ended").toInt(), 1);
+
+        // five as fast as they come add up, none lost to the speed
+        for (int i = 0; i < 5; ++i) {
+            QVERIFY(notch(3));
+        }
+        glide();
+        QCOMPARE(outer->property("contentY").toReal(), 6 * 3 * WheelScroll::kLinePixels);
+
+        // over a row that only moves sideways, the page still scrolls
+        outer->setProperty("contentY", 0.0);
+        Rig::settle();
+        QVERIFY(notch(1, {150, 50}));
+        glide();
+        QCOMPARE(inner->property("contentX").toReal(), 0.0);
+        QCOMPARE(outer->property("contentY").toReal(), WheelScroll::kLinePixels);
+
+        // past the top there is nothing to take
+        QVERIFY(notch(-1));
+        glide();
+        QCOMPARE(outer->property("contentY").toReal(), 0.0);
+        notch(-1);
+        glide();
+        QCOMPARE(outer->property("contentY").toReal(), 0.0);
+        qApp->removeEventFilter(&wheel);
+    }
+
     void aWindowOutOfSightIsKnownToBe()
     {
         Rig rig;

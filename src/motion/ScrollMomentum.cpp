@@ -79,7 +79,7 @@ bool ScrollMomentum::eventFilter(QObject *watched, QEvent *event)
             stop();
         }
         // only a trackpad says when the fingers lift; a mouse's wheel has
-        // no phases and qt already eases it
+        // no phases, and WheelScroll eases it
         if (wheel->source() != Qt::MouseEventSynthesizedBySystem) {
             m_samples.clear();
             break;
