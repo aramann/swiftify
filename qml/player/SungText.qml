@@ -57,8 +57,11 @@ TextEdit {
     activeFocusOnPress: false
     cursorVisible: false
 
-    /// where the sweep's edge is at `ms`: in the last word begun, as far
-    /// through it as the song is
+    /// where the sweep's edge is at `ms`, and how soft: in the last word
+    /// begun, as far through it as the song is. it moves on without a step
+    /// from one word to the next: a word ends where the next begins, and
+    /// there the soft edge is no wider than the space between them, so the
+    /// word sung is lit whole while the next, through any pause, waits unlit
     function edgeAt(ms: real): var {
         let index = -1
         for (let at = 0; at < root.syllables.length; ++at) {
@@ -69,15 +72,46 @@ TextEdit {
         }
         if (index < 0) {
             const first = root.positionToRectangle(0)
-            return { x: first.x - root.feather, top: first.y, bottom: first.y + first.height }
+            return { x: first.x - root.feather, feather: root.feather, top: first.y, bottom: first.y + first.height }
         }
         const word = root.syllables[index]
         const sung = word.end > word.start ? Math.min(1, Math.max(0, (ms - word.start) / (word.end - word.start))) : 1
         const start = root.positionToRectangle(word.from)
+        // on from where the last word left off, if that was on this row
+        const after = index > 0 ? root.seam(index - 1) : null
+        const begin = after && Math.abs(after.y - start.y) < 1 ? after : { x: start.x, feather: root.feather }
+        const end = root.seam(index)
+        // soft as set through the word, narrowing only near a tight seam
+        const ramp = 4 * root.feather * Math.min(sung, 1 - sung)
+        return {
+            x: begin.x + sung * (end.x - begin.x),
+            feather: Math.min(root.feather, begin.feather + sung * (end.feather - begin.feather) + ramp),
+            top: start.y,
+            bottom: start.y + start.height
+        }
+    }
+
+    /// where the sweep stands as word `index` ends, and on which row: where
+    /// the next word on the row begins, past the row's last word, or across
+    /// the join of a word sung in parts
+    function seam(index: int): var {
+        const word = root.syllables[index]
+        const start = root.positionToRectangle(word.from)
         const end = root.positionToRectangle(word.from + word.length)
         // a word that wraps onto the next row runs to the end of this one
-        const span = Math.abs(end.y - start.y) < 1 ? end.x - start.x : root.width - root.rightPadding - start.x
-        return { x: start.x + sung * (span + root.feather), top: start.y, bottom: start.y + start.height }
+        if (Math.abs(end.y - start.y) >= 1) {
+            return { x: root.width - root.rightPadding + root.feather, feather: root.feather, y: start.y }
+        }
+        const next = index + 1 < root.syllables.length ? root.positionToRectangle(root.syllables[index + 1].from) : null
+        if (next && Math.abs(next.y - end.y) < 1 && next.x >= end.x) {
+            const gap = next.x - end.x
+            // the parts of one word: the soft edge runs across the join
+            if (gap < 0.5) {
+                return { x: end.x + root.feather / 2, feather: root.feather, y: end.y }
+            }
+            return { x: next.x, feather: Math.min(root.feather, gap), y: end.y }
+        }
+        return { x: end.x + root.feather, feather: root.feather, y: end.y }
     }
 
     layer.enabled: sweepShown
@@ -92,7 +126,7 @@ TextEdit {
         property real edgeX: root.edge ? root.edge.x : 0
         property real rowTop: root.edge ? root.edge.top : 0
         property real rowBottom: root.edge ? root.edge.bottom : 0
-        property real feather: root.feather
+        property real feather: root.edge ? root.edge.feather : root.feather
         property size size: Qt.size(root.width, root.height)
         fragmentShader: "qrc:/shaders/sung_text.frag.qsb"
     }

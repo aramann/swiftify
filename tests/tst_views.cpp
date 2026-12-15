@@ -1104,6 +1104,33 @@ private slots:
         }();
         QVERIFY(edge.value(QStringLiteral("x")).toReal() > day.x());
         QVERIFY(edge.value(QStringLiteral("x")).toReal() < goes.x());
+
+        // the edge glides on from word to word and never steps back: one
+        // word is lit whole while the next waits unlit, through the pause
+        // between "Every" and "day" and as "day" begins
+        const auto edgeAt = [&](qreal ms) {
+            QVariant result;
+            QMetaObject::invokeMethod(label, "edgeAt", Q_RETURN_ARG(QVariant, result), Q_ARG(double, ms));
+            const QVariantMap map = result.toMap();
+            return std::pair{map.value(QStringLiteral("x")).toReal(), map.value(QStringLiteral("feather")).toReal()};
+        };
+        const QRectF everyEnd = [&] {
+            QRectF rect;
+            QMetaObject::invokeMethod(label, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, 5));
+            return rect;
+        }();
+        qreal last = -1e9;
+        for (qreal ms = 900; ms <= 4100; ms += 5) {
+            const auto [x, feather] = edgeAt(ms);
+            QVERIFY2(x >= last - 0.01, qPrintable(QStringLiteral("stepped back at %1 ms: %2 after %3").arg(ms).arg(x).arg(last)));
+            last = x;
+            if (ms >= 1400 && ms < 2000) {
+                // what is lit wholly reaches the end of "Every", the soft
+                // edge stays off "day"
+                QVERIFY(x - feather >= everyEnd.x() - 0.01);
+                QVERIFY(x <= day.x() + 0.01);
+            }
+        }
         if (!rig.gpu) return;
 
         rig.window->setColor(Qt::black);
