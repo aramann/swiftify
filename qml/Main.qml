@@ -27,11 +27,6 @@ import Swiftify
 ApplicationWindow {
     id: window
 
-    WindowCover {
-        id: cover
-        window: window
-    }
-
     property real sidebarWidth: 232
     /// the window's size as its content lays out in it, smaller than the
     /// window's own when zoomed in (ctrl +) and larger when zoomed out
@@ -409,9 +404,6 @@ ApplicationWindow {
                     anchors.fill: parent
                     Reveal.shown: Player.showingLyrics
                     suspended: UiState.immersiveOpen
-                    // nothing of the window is seen: no springs and no sweep. only partly
-                    // covered, or behind another app beside it, it moves as ever
-                    still: cover.covered
                 }
                 QueuePanel {
                     anchors.fill: parent
@@ -779,14 +771,14 @@ ApplicationWindow {
     Binding {
         target: UiState
         property: "spinning"
-        value: Player.playing && window.visible
+        value: Player.playing && window.WindowSight.seen
     }
 
     // the analysis runs only while the window could show it
     Binding {
         target: Player
         property: "visualizerPresentationActive"
-        value: window.visible && (UiState.immersiveOpen
+        value: window.WindowSight.seen && (UiState.immersiveOpen
                ? Settings.immersiveVisualizer || Settings.livingBackdrop
                : Settings.playerBarVisualizer || Settings.trackListVisualizer)
     }

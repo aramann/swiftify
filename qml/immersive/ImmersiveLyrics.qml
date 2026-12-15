@@ -29,6 +29,9 @@ Item {
     id: root
 
     property MaterialScheme scheme: PlayerStyle.darkScheme
+    /// with nothing of the window seen the column still follows the song, but
+    /// lands on each line at once rather than drawing its springs and fades
+    readonly property bool still: !WindowSight.seen
     readonly property color glow: Qt.rgba(PlayerStyle.primary.r, PlayerStyle.primary.g, PlayerStyle.primary.b, 0.5)
 
     Column {
@@ -137,13 +140,13 @@ Item {
             scroll.stop()
             // with reduced motion the column scrolls there on a plain ease
             // out, every line together, rather than as a wave
-            if (animated && Appearance.reduceMotion && !Appearance.performanceMode) {
+            if (animated && !root.still && Appearance.reduceMotion && !Appearance.performanceMode) {
                 scroll.to = target
                 scroll.start()
                 return
             }
             list.contentY = target
-            if (animated && !Appearance.reduceMotion) {
+            if (animated && !root.still && !Appearance.reduceMotion) {
                 list.stepped(delta)
             }
         }
@@ -187,6 +190,7 @@ Item {
             property real glowStrength: active ? 1 : 0
 
             Behavior on glowStrength {
+                enabled: !root.still
                 NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
             }
 
@@ -220,11 +224,11 @@ Item {
             transformOrigin: Item.Left
 
             Behavior on springing {
-                enabled: !Appearance.reduceMotion
+                enabled: !root.still && !Appearance.reduceMotion
                 Bounce {}
             }
             Behavior on eased {
-                enabled: Appearance.reduceMotion && !Appearance.performanceMode
+                enabled: !root.still && Appearance.reduceMotion && !Appearance.performanceMode
                 NumberAnimation { duration: 420; easing.type: Easing.OutCubic }
             }
 
@@ -237,6 +241,7 @@ Item {
                 color: Qt.rgba(1, 1, 1, line.active && Player.lyricsSynchronized ? 0.07 : 0)
 
                 Behavior on color {
+                    enabled: !root.still
                     ColorAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
                 }
             }
@@ -260,6 +265,7 @@ Item {
                 opacity: line.active ? 1 : 0.28
 
                 Behavior on opacity {
+                    enabled: !root.still
                     NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
                 }
 

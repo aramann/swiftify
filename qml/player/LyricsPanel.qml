@@ -29,9 +29,9 @@ Item {
 
     /// under the immersive player: the lines change, nothing scrolls
     property bool suspended: false
-    /// with the window out of sight the column still follows the song, but
-    /// lands on each line at once rather than redrawing the window for its springs
-    property bool still: false
+    /// with nothing of the window seen the column still follows the song, but
+    /// lands on each line at once rather than drawing its springs
+    readonly property bool still: !WindowSight.seen
     property MaterialScheme scheme: Appearance.colors
 
     Column {
@@ -56,7 +56,7 @@ Item {
 
     LyricsClock {
         id: clock
-        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible && !root.suspended && !root.still
+        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible && !root.suspended
     }
 
     ListView {

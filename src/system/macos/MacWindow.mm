@@ -21,10 +21,12 @@
 #include <QGuiApplication>
 
 #include <QColorSpace>
+#include <QString>
 #include <QLoggingCategory>
 #include <QWindow>
 
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <objc/message.h>
 
@@ -168,6 +170,51 @@ bool limitDrawables(QWindow *window)
     const bool found = view.layer && limitIn(view.layer);
     qCDebug(lcMacWindow) << "two drawables for" << window << found;
     return found;
+}
+
+QString appCoveringWindow(QWindow *window)
+{
+    NSWindow *frame = viewOf(window).window;
+    if (!frame || frame.windowNumber <= 0) {
+        return {};
+    }
+    const auto number = CGWindowID(frame.windowNumber);
+    // front to back: this window and what lies above it
+    NSArray *above = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenAboveWindow | kCGWindowListOptionIncludingWindow
+            | kCGWindowListExcludeDesktopElements,
+        number));
+    CGRect own = CGRectNull;
+    for (NSDictionary *info in above) {
+        if ([info[(id)kCGWindowNumber] unsignedIntValue] == number) {
+            CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &own);
+        }
+    }
+    if (CGRectIsNull(own) || CGRectIsEmpty(own)) {
+        return {};
+    }
+    const pid_t self = NSProcessInfo.processInfo.processIdentifier;
+    for (NSDictionary *info in above) {
+        const pid_t owner = [info[(id)kCGWindowOwnerPID] intValue];
+        if ([info[(id)kCGWindowNumber] unsignedIntValue] == number || owner == self
+            || [info[(id)kCGWindowLayer] intValue] != 0
+            || [info[(id)kCGWindowAlpha] doubleValue] < 0.999) {
+            continue;
+        }
+        CGRect bounds;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds)
+            // a point of slack for a window placed exactly over this one
+            || !CGRectContainsRect(CGRectInset(bounds, -1, -1), own)) {
+            continue;
+        }
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:owner];
+        if (app.activationPolicy != NSApplicationActivationPolicyRegular) {
+            continue;
+        }
+        NSString *name = info[(id)kCGWindowOwnerName] ?: app.localizedName ?: @"another app";
+        return QString::fromNSString(name);
+    }
+    return {};
 }
 
 } // namespace swiftify::macos

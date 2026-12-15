@@ -18,6 +18,7 @@
 
 #pragma once
 
+class QString;
 class QWindow;
 
 namespace swiftify::macos {
@@ -43,5 +44,15 @@ bool limitDrawables(QWindow *window);
 /// colour space all the same, followed to another screen or profile.
 /// false if the window has no view or frame to report for yet
 bool holdColorSpace(QWindow *window);
+
+/// the app whose window lies over the whole of `window`, by its name; empty
+/// if none does. the window server's list of what is on screen above it, so
+/// a window macos itself does not count as covering (any it does not know
+/// for opaque) is found too. only an ordinary window of an ordinary app,
+/// drawn whole, can cover: the dock's and the menu bar's lie over the whole
+/// screen on layers of their own, and utilities put see-through ones there
+/// too. one window must cover it alone: several together leave gaps at their
+/// rounded corners (as chromium has it). about half a millisecond
+QString appCoveringWindow(QWindow *window);
 
 } // namespace swiftify::macos

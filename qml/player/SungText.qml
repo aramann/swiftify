@@ -41,8 +41,12 @@ TextEdit {
     /// how wide the sweep's soft edge is
     property real feather: font.pixelSize * 0.5
 
-    // a right-to-left line would be swept from the wrong end
-    readonly property bool canSweep: syllables.length > 0 && !root.rightToLeft.test(text)
+    // a right-to-left line would be swept from the wrong end. as a delegate
+    // takes another line its words can come a moment before its text or
+    // after it: they must lie within the text to be swept
+    readonly property bool canSweep: syllables.length > 0
+        && syllables[syllables.length - 1].from + syllables[syllables.length - 1].length <= length
+        && !root.rightToLeft.test(text)
     readonly property var rightToLeft: new RegExp("[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]")
     readonly property bool sweepShown: sweeping && canSweep
     readonly property var edge: sweepShown ? edgeAt(positionMs) : null

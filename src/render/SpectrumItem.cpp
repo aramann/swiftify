@@ -21,6 +21,7 @@
 #include "app/Settings.h"
 #include "motion/FrameTicker.h"
 #include "render/SpectrumSource.h"
+#include "system/WindowSight.h"
 #include "theme/PlayerStyle.h"
 
 #include <QGuiApplication>
@@ -506,20 +507,10 @@ bool SpectrumItem::wantsFrames() const
     return m_active || m_loading || isMoving();
 }
 
-namespace {
-
-/// shown, but under other windows or on another space: nothing it draws is seen
-bool covered(const QQuickWindow *window)
-{
-    return window->isVisible() && !window->isExposed();
-}
-
-} // namespace
-
 void SpectrumItem::ensureFrames()
 {
-    // and only while shown and uncovered
-    if (m_suspended || !isVisible() || !window() || covered(window()) || !wantsFrames()) {
+    // and only while something of the window is seen
+    if (m_suspended || !isVisible() || !window() || !WindowSight::isSeen(window()) || !wantsFrames()) {
         return;
     }
     // in the background it moves on the shared 30 hz ticker rather than with
@@ -554,7 +545,7 @@ void SpectrumItem::stopFrames()
 
 void SpectrumItem::onFrame()
 {
-    if (m_suspended || !isVisible() || !window() || covered(window()) || !wantsFrames()) {
+    if (m_suspended || !isVisible() || !window() || !WindowSight::isSeen(window()) || !wantsFrames()) {
         stopFrames();
         return;
     }

@@ -64,7 +64,8 @@ Item {
 
     AmbientClock {
         id: progressClock
-        speed: root.playing && root.visible && root.durationMs > 0 && !Appearance.reduceMotion ? 1 : 0
+        // with nothing of the window seen it steps with the player's reports
+        speed: root.playing && root.visible && root.WindowSight.seen && root.durationMs > 0 && !Appearance.reduceMotion ? 1 : 0
     }
 
     ScrubSession {

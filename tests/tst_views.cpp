@@ -978,6 +978,80 @@ private slots:
 
     /// a line timed by the word is bright up to where the song is and dim
     /// past it, the edge inside the word being sung
+    /// a window says what moves in it may go quiet only once it is known to
+    /// be out of sight: one never given to the platform (drawn through
+    /// QQuickRenderControl) is seen, one hidden is not; and the attached
+    /// property goes by the window whatever it is written on
+    void aWindowOutOfSightIsKnownToBe()
+    {
+        Rig rig;
+        QQmlComponent component(&rig.engine);
+        component.setData("import QtQuick\nimport Swiftify\n"
+                          "Window { width: 200; height: 100\n"
+                          "  readonly property bool seen: WindowSight.seen\n"
+                          "  property Item probe: Item { readonly property bool seen: WindowSight.seen }\n"
+                          "  Item { objectName: \"item\"; readonly property bool seen: WindowSight.seen }\n"
+                          "  QtObject { objectName: \"held\"; readonly property bool seen: WindowSight.seen }\n"
+                          "}",
+                          QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(object.get());
+        QVERIFY(window);
+        auto *item = window->findChild<QObject *>(QStringLiteral("item"));
+        auto *held = window->findChild<QObject *>(QStringLiteral("held"));
+        QVERIFY(item && held);
+        const auto seen = [&](QObject *on) { return on->property("seen").toBool(); };
+        // nothing known yet of a window not shown
+        QVERIFY(!window->handle());
+        QVERIFY(seen(window) && seen(item) && seen(held));
+        // an item in no window is not held back
+        QVERIFY(seen(window->property("probe").value<QObject *>()));
+
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(seen(window) && seen(item) && seen(held));
+        window->hide();
+        QTRY_VERIFY(!seen(window) && !seen(item) && !seen(held));
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(seen(window) && seen(item) && seen(held));
+    }
+
+    /// a line taking the place of a longer one being sung: its words and its
+    /// text reach the delegate one after the other, and the sweep waits for
+    /// both rather than looking past the end of the text
+    void aSungLineGivesWayToAShorterOne()
+    {
+        Rig rig;
+        rig.settings.setPerformanceMode(true);
+        QFile lyrics(rig.directory.filePath(QStringLiteral("sung.lrc")));
+        QVERIFY(lyrics.open(QIODevice::WriteOnly));
+        lyrics.write("[00:00.00]placeholder\n");
+        lyrics.close();
+        Song song;
+        song.uri = QUrl::fromLocalFile(rig.directory.filePath(QStringLiteral("sung.flac"))).toString();
+        song.durationMs = 200'000;
+        rig.player.play(song, {song});
+        Rig::settle();
+        QCOMPARE(rig.player.activeLyricIndex(), 0);
+        LyricLine longer{0, 200'000, QStringLiteral("Every single day goes by")};
+        longer.syllables = {{0, 5, 0, 500}, {6, 6, 500, 1000}, {13, 3, 1000, 1500}, {17, 4, 1500, 2000}, {22, 2, 2000, 2500}};
+        rig.player.lyrics()->setLines({longer});
+        for (const QString &name : {QStringLiteral("ImmersiveLyrics"), QStringLiteral("LyricsPanel")}) {
+            const auto panel = rig.show(name);
+            QVERIFY(panel);
+            panel->setWidth(700);
+            Rig::settle();
+            LyricLine shorter{0, 200'000, QStringLiteral("Day")};
+            shorter.syllables = {{0, 3, 0, 500}};
+            rig.player.lyrics()->setLines({shorter});
+            Rig::settle();
+            rig.player.lyrics()->setLines({longer});
+            Rig::settle();
+        }
+    }
+
     void aWordTimedLineIsSungUpToWhereTheSongIs()
     {
         Rig rig;

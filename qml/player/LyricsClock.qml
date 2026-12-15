@@ -22,9 +22,9 @@ import Swiftify
 
 // where the song is as heard, for lyrics timed by the word. the player
 // reports its place four times a second; while `running`, the clock carries
-// it on with every frame in between, so a word's sweep moves smoothly. at rest
-// it just follows the reports. the offset from settings moves it for an output
-// that plays late.
+// it on with every frame in between, so a word's sweep moves smoothly. at
+// rest, or with nothing of the window seen (WindowSight), it just follows the
+// reports. the offset from settings moves it for an output that plays late.
 Item {
     id: clock
 
@@ -61,7 +61,7 @@ Item {
 
     FrameAnimation {
         id: frames
-        running: (clock.running || clock.breakShown) && Player.playing
+        running: (clock.running || clock.breakShown) && Player.playing && clock.WindowSight.seen
         onRunningChanged: clock.sync()
         onTriggered: clock.tick()
     }
