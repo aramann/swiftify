@@ -37,6 +37,11 @@ IconButton {
     iconColor: saved ? scheme.primary : scheme.onSurfaceVariant
     tooltip: saved ? qsTr("Remove from Favourite Songs") : qsTr("Add to Favourite Songs")
 
+    // whether a song is saved is known only for what was looked at: a star
+    // finds out for its own song
+    onSongChanged: Library.learnWhetherSaved(song)
+    Component.onCompleted: Library.learnWhetherSaved(song)
+
     onClicked: {
         if (!saved) {
             UiState.burst(root, "hearts")

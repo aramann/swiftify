@@ -49,6 +49,7 @@ StyledMenu {
             return
         }
         song = target
+        Library.learnWhetherSaved(target)
         allowsPlaylistRemoval = allowsRemoval
         allowsQueueRemoval = allowsQueueRemove
         editablePlaylists = target.isLocalFile ? LocalFiles.playlistChoices() : Library.editablePlaylists()

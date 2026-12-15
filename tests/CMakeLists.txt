@@ -21,7 +21,7 @@ add_test(NAME download_asset
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_download_asset.cmake)
 
 function(swiftify_test name)
-    qt_add_executable(${name} ${name}.cpp ${ARGN})
+    qt_add_executable(${name} ${name}.cpp TestPaths.cpp ${ARGN})
     target_link_libraries(${name} PRIVATE swiftify_app Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
     # on linux, offscreen lacks hardware opengl/vulkan, breaking qrhi in tst_views
@@ -65,7 +65,7 @@ endif()
 
 # what a frame of the main window costs: run by hand, not by ctest
 find_package(Qt6 REQUIRED COMPONENTS QuickPrivate)
-qt_add_executable(bench_frames bench_frames.cpp FakeCore.h ViewRig.h)
+qt_add_executable(bench_frames bench_frames.cpp TestPaths.cpp FakeCore.h ViewRig.h)
 target_link_libraries(bench_frames PRIVATE swiftify_app swiftify_appplugin Qt6::Test Qt6::GuiPrivate Qt6::QuickPrivate)
 
 # every material symbol the qml names exists in the pinned font

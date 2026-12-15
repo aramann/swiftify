@@ -29,6 +29,7 @@
 #include <QHash>
 #include <QObject>
 #include <QSet>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
@@ -282,6 +283,11 @@ public:
     Q_INVOKABLE void togglePinned(const swiftify::Playlist &playlist);
     Q_INVOKABLE bool isSaved(const QString &uri) const { return m_savedUris.contains(uri); }
     Q_INVOKABLE void toggleSaved(const swiftify::Song &song);
+    /// finds out whether `song` is saved, if that is not known yet: what
+    /// shows a song's star asks, since only the songs of a page that was
+    /// opened, or all of them once the saved songs have loaded, are known.
+    /// asks are gathered and sent together
+    Q_INVOKABLE void learnWhetherSaved(const swiftify::Song &song);
     Q_INVOKABLE QVariantList editablePlaylists() const;
     Q_INVOKABLE void clearSearchHistory();
     Q_INVOKABLE void retryLoadingPlaylists();
@@ -435,6 +441,11 @@ private:
     QSet<QString> m_pendingSavedUris;
     int m_savedRevision = 0;
     int m_savedStatusRevision = 0;
+    /// songs spotify said whether are saved, beyond the saved songs themselves
+    QSet<QString> m_savedStatusKnown;
+    /// songs to ask about next (learnWhetherSaved)
+    QStringList m_savedStatusWanted;
+    QTimer m_savedStatusAsk;
     /// spotify's count, kept up with saves and removals until the list loads
     int m_savedSongTotal = -1;
 

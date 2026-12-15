@@ -683,6 +683,49 @@ private slots:
         QVERIFY(!player.extendContext(QString::fromLatin1(StationStore::kContext), {queue.constFirst()}));
     }
 
+    void aStarFindsOutWhetherItsSongIsSavedAllOfThemNotJustTheFirstForty()
+    {
+        // Given: a library whose saved songs have not loaded
+        Rig rig;
+        QTemporaryDir directory;
+        Settings settings(directory.filePath(QStringLiteral("swiftify.conf")));
+        LibraryStore library(&rig.session, &settings, &rig.errors);
+        rig.accounts.api.insert(QStringLiteral("/v1/me"), R"({"id":"me","display_name":"Me"})");
+        QJsonArray saved;
+        for (int index = 0; index < 40; ++index) {
+            saved.append(true);
+        }
+        rig.accounts.api.insert(QStringLiteral("/v1/me/library/contains"), QJsonDocument(saved).toJson(QJsonDocument::Compact));
+        rig.storeLibrary(rig.accounts.login(), QStringLiteral("access"), 60);
+        rig.session.restoreSavedSessions();
+        QTRY_COMPARE(library.profileId(), QStringLiteral("me"));
+        settle();
+
+        // When: stars of 45 songs no page has shown ask, some twice
+        QList<Song> songs;
+        for (int index = 0; index < 45; ++index) {
+            Song song;
+            song.uri = QStringLiteral("spotify:track:") + QStringLiteral("star%1").arg(index).leftJustified(22, u'0');
+            songs.append(song);
+            library.learnWhetherSaved(song);
+            library.learnWhetherSaved(song);
+        }
+
+        // Then: spotify is asked twice, forty and five, and every star knows
+        const auto asks = [&] {
+            return std::count_if(rig.accounts.apiCalls.cbegin(), rig.accounts.apiCalls.cend(),
+                                 [](const QString &call) { return call.contains(QLatin1StringView("/v1/me/library/contains")); });
+        };
+        QTRY_VERIFY(std::all_of(songs.cbegin(), songs.cend(), [&](const Song &song) { return library.isSaved(song.uri); }));
+        QCOMPARE(asks(), 2);
+
+        // and a star shown again does not ask again
+        library.learnWhetherSaved(songs.constFirst());
+        settle();
+        QTest::qWait(100);
+        QCOMPARE(asks(), 2);
+    }
+
     void anArtistsTopSongsAreReadThroughThePlaybackSession()
     {
         Rig rig;

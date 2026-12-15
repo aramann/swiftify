@@ -50,6 +50,8 @@ const QString kPinnedKey = QStringLiteral("pinnedPlaylistIDs");
 const QString kSearchHistoryKey = QStringLiteral("searchPlaybackHistory");
 /// the saved songs' file in the song list cache: no playlist id looks like it
 const QString kSavedSongsCacheKey = QStringLiteral("saved-songs");
+/// songs spotify says whether are saved in one ask
+constexpr qsizetype kSavedStatusesPerAsk = 40;
 const QString kCatchphrase = QStringLiteral("i mean i guess bro");
 const QString kReconnectToEdit = QStringLiteral("Reconnect your library once to create and edit playlists.");
 constexpr int kSearchHistoryLimit = 20;
@@ -168,6 +170,17 @@ LibraryStore::LibraryStore(SpotifySession *session, Settings *settings, ErrorCen
     setSearchHistory(history);
 
     connect(m_savedSongs, &SongListModel::countChanged, this, &LibraryStore::savedSongTotalChanged);
+    m_savedStatusAsk.setSingleShot(true);
+    m_savedStatusAsk.setInterval(50);
+    connect(&m_savedStatusAsk, &QTimer::timeout, this, [this] {
+        QList<Song> songs;
+        for (const QString &uri : std::exchange(m_savedStatusWanted, {})) {
+            Song song;
+            song.uri = uri;
+            songs.append(song);
+        }
+        detach(loadSavedStatuses(songs));
+    });
     m_session->setInitialLibraryLoader([this] { return loadInitialLibrary(); });
     connect(m_session, &SpotifySession::loggedOut, this, &LibraryStore::reset);
 }
@@ -1175,6 +1188,19 @@ QCoro::Task<> LibraryStore::runToggleSaved(Song song, bool shouldSave, quint64 g
     }
 }
 
+void LibraryStore::learnWhetherSaved(const Song &song)
+{
+    // once the saved songs have loaded, whether any song
+    // is among them is known without asking
+    if (!song.uri.startsWith(QLatin1StringView("spotify:track:")) || m_hasLoadedSavedSongs
+        || m_savedUris.contains(song.uri) || m_savedStatusKnown.contains(song.uri)
+        || m_pendingSavedUris.contains(song.uri) || m_savedStatusWanted.contains(song.uri)) {
+        return;
+    }
+    m_savedStatusWanted.append(song.uri);
+    m_savedStatusAsk.start();
+}
+
 QCoro::Task<> LibraryStore::loadSavedStatuses(QList<Song> songs)
 {
     if (m_session->libraryNeedsAuthorizationUpgrade() || !m_session->hasLibraryToken() || songs.isEmpty()) {
@@ -1184,13 +1210,23 @@ QCoro::Task<> LibraryStore::loadSavedStatuses(QList<Song> songs)
     const QSet<QString> pendingAtRequest = m_pendingSavedUris;
     QStringList uris;
     for (const Song &song : songs) {
-        uris.append(song.uri);
+        if (song.uri.startsWith(QLatin1StringView("spotify:track:")) && !uris.contains(song.uri)) {
+            uris.append(song.uri);
+        }
     }
     try {
-        const QHash<QString, bool> statuses = co_await m_session->withLibraryAccessToken<QHash<QString, bool>>(
-            [this, uris](QString accessToken) { return m_session->webApi().savedStatuses(uris, accessToken); });
+        // spotify answers for so many songs at a time
+        QHash<QString, bool> statuses;
+        for (qsizetype from = 0; from < uris.size(); from += kSavedStatusesPerAsk) {
+            const QStringList some = uris.mid(from, kSavedStatusesPerAsk);
+            statuses.insert(co_await m_session->withLibraryAccessToken<QHash<QString, bool>>(
+                [this, some](QString accessToken) { return m_session->webApi().savedStatuses(some, accessToken); }));
+        }
         if (revision != m_savedStatusRevision) {
             co_return;
+        }
+        for (auto status = statuses.cbegin(); status != statuses.cend(); ++status) {
+            m_savedStatusKnown.insert(status.key());
         }
         bool changed = false;
         for (auto status = statuses.cbegin(); status != statuses.cend(); ++status) {
@@ -1823,6 +1859,9 @@ void LibraryStore::reset()
     m_searchArtists->setItems({});
     m_searchPlaylists->setItems({});
     m_savedUris.clear();
+    m_savedStatusKnown.clear();
+    m_savedStatusWanted.clear();
+    m_savedStatusAsk.stop();
     ++m_savedRevision;
 
     m_history.clear();
