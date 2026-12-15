@@ -848,6 +848,48 @@ private slots:
         }
     }
 
+    /// scrolled by hand, the lyrics stay where they were put while the song
+    /// moves on, and go back to the sung line once a line is clicked
+    void lyricsScrolledByHandStayPut()
+    {
+        Rig rig;
+        rig.settings.setPerformanceMode(true);
+        QFile lyrics(rig.directory.filePath(QStringLiteral("sung.lrc")));
+        QVERIFY(lyrics.open(QIODevice::WriteOnly));
+        for (int line = 0; line < 40; ++line) {
+            lyrics.write(QStringLiteral("[00:%1.00]line %2\n").arg(line * 2, 2, 10, QLatin1Char('0')).arg(line).toUtf8());
+        }
+        lyrics.close();
+        Song song;
+        song.uri = QUrl::fromLocalFile(rig.directory.filePath(QStringLiteral("sung.flac"))).toString();
+        song.durationMs = 200'000;
+        rig.player.play(song, {song});
+        Rig::settle();
+        QCOMPARE(rig.player.activeLyricIndex(), 0);
+        const auto panel = rig.show(QStringLiteral("ImmersiveLyrics"));
+        QVERIFY(panel);
+        panel->setHeight(400);
+        auto *list = panel->findChild<QQuickItem *>(QStringLiteral("immersiveLyricsList"));
+        QVERIFY(list);
+        Rig::settle();
+        // a wheel turn takes it down the column
+        QVERIFY(QMetaObject::invokeMethod(list, "movementStarted"));
+        list->setProperty("contentY", 600.0);
+        QVERIFY(QMetaObject::invokeMethod(list, "movementEnded"));
+        const auto call = rig.core.take(QStringLiteral("playFile"));
+        QVERIFY(call);
+        call->succeed();
+        rig.core.duration = 200'000;
+        rig.core.position = 4'500;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.player.activeLyricIndex(), 2, 2000);
+        Rig::settle();
+        QCOMPARE(list->property("contentY").toReal(), 600.0);
+        // the hand lets go of it: back on the sung line
+        QVERIFY(QMetaObject::invokeMethod(list, "resume"));
+        Rig::settle();
+        QVERIFY(list->property("contentY").toReal() < 300.0);
+    }
+
     void multilineLyricsStayInsideTheirHighlight()
     {
         QFETCH(QString, words);

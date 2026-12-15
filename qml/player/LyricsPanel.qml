@@ -29,7 +29,7 @@ Item {
 
     /// under the immersive player: the lines change, nothing scrolls
     property bool suspended: false
-    /// with the app in the background the column still follows the song, but
+    /// with the window out of sight the column still follows the song, but
     /// lands on each line at once rather than redrawing the window for its springs
     property bool still: false
     property MaterialScheme scheme: Appearance.colors
@@ -80,9 +80,31 @@ Item {
         ScrollBar.vertical: StyledScrollBar {}
         OverscrollStretch { target: list }
 
+        // scrolled by hand (wheel, trackpad, drag), the column stays where it
+        // was put and goes back to the sung line a few seconds after it rests
+        property bool held: false
+        onMovementStarted: {
+            list.held = true
+            release.stop()
+        }
+        onMovementEnded: release.restart()
+        Timer {
+            id: release
+            interval: 3500
+            onTriggered: {
+                list.held = false
+                list.follow(true)
+            }
+        }
+        function resume() {
+            release.stop()
+            list.held = false
+            list.follow(true)
+        }
+
         function follow(animated: bool) {
             const index = Player.activeLyricIndex
-            if (index < 0 || root.suspended) {
+            if (index < 0 || root.suspended || list.held) {
                 return
             }
             const item = list.itemAtIndex(index)
@@ -236,7 +258,10 @@ Item {
                 anchors.fill: parent
                 enabled: Player.lyricsSynchronized
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: Player.seekToLyricLine(line.index)
+                onClicked: {
+                    Player.seekToLyricLine(line.index)
+                    list.resume()
+                }
             }
         }
 

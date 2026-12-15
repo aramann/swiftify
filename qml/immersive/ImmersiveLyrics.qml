@@ -97,9 +97,31 @@ Item {
             fragmentShader: "qrc:/shaders/edge_fade.frag.qsb"
         }
 
+        // scrolled by hand (wheel, trackpad, drag), the column stays where it
+        // was put and goes back to the sung line a few seconds after it rests
+        property bool held: false
+        onMovementStarted: {
+            list.held = true
+            release.stop()
+        }
+        onMovementEnded: release.restart()
+        Timer {
+            id: release
+            interval: 3500
+            onTriggered: {
+                list.held = false
+                list.follow(true)
+            }
+        }
+        function resume() {
+            release.stop()
+            list.held = false
+            list.follow(true)
+        }
+
         function follow(animated: bool) {
             const index = Player.activeLyricIndex
-            if (index < 0) {
+            if (index < 0 || list.held) {
                 return
             }
             const item = list.itemAtIndex(index)
@@ -309,6 +331,7 @@ Item {
                     line.highlighted = true
                     flash.restart()
                     Player.seekToLyricLine(line.index)
+                    list.resume()
                 }
             }
         }

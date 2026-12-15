@@ -42,7 +42,7 @@ Row {
             required property int index
             readonly property real fill: root.progress < 0 ? 0 : Math.max(0, Math.min(1, root.progress * 3 - index))
 
-            anchors.verticalCenter: parent.verticalCenter
+            y: (root.height - height) / 2
             width: root.dot
             height: root.dot
             radius: root.dot / 2
