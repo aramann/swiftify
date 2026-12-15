@@ -19,12 +19,16 @@
 #include "playback/PlaybackController.h"
 
 #include "app/ErrorCenter.h"
+#include "app/Paths.h"
 #include "app/Settings.h"
 #include "core/PlaybackCore.h"
 #include "spotify/SpotifySession.h"
 #include "playback/PlaybackState.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QQmlEngine>
 #include <QRandomGenerator>
@@ -92,6 +96,13 @@ PlaybackController::PlaybackController(PlaybackCore *core, SpotifySession *sessi
     };
     m_visualizersEnabled = m_settings->anyVisualizerEnabled();
     connect(m_settings, &Settings::crossfadeEnabledChanged, this, [this] { preloadNextTrack(); });
+    connect(m_settings, &Settings::lyricsOffsetMsChanged, this, &PlaybackController::updateActiveLyricLine);
+    // a new key may find better lyrics than what is shown
+    connect(m_settings, &Settings::spicyLyricsKeyChanged, this, [this] {
+        if (m_currentSong && !m_loadingLyrics && !lyricsWordSynchronized()) {
+            loadLyrics(*m_currentSong);
+        }
+    });
     connect(m_settings, &Settings::visualizersEnabledChanged, this, updateVisualizers);
     connect(m_settings, &Settings::playerBarVisualizerChanged, this, updateVisualizers);
     connect(m_settings, &Settings::trackListVisualizerChanged, this, updateVisualizers);
@@ -1471,11 +1482,34 @@ QCoro::Task<> PlaybackController::runLoadLyrics(Song song, CancelToken token)
         // beside it does
         lyrics = Lyrics::besideFile(song.localPath());
     } else {
+        // whichever catalog times the words, else spotify's own lines
+        const QJsonObject request{
+            {QStringLiteral("uri"), song.uri},
+            {QStringLiteral("artist"), song.artistItems.isEmpty() ? song.artists : song.artistItems.constFirst().name},
+            {QStringLiteral("title"), song.name},
+            {QStringLiteral("album"), song.albumName},
+            {QStringLiteral("durationMs"), song.durationMs},
+            {QStringLiteral("cacheDir"), QDir(paths::cacheDirectory()).filePath(QStringLiteral("lyrics"))},
+            {QStringLiteral("spicyKey"), m_settings->spicyLyricsKey()},
+        };
+        bool failed = false;
         try {
-            lyrics = Lyrics::fromJson((co_await m_core->lyricsJson(song.uri)).toUtf8());
+            lyrics = Lyrics::fromJson(
+                (co_await m_core->findLyricsJson(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))))
+                    .toUtf8());
         } catch (const Cancelled &) {
             co_return;
         } catch (const SpotifyError &) {
+            failed = true;
+        }
+        // the search itself failed: spotify's own lyrics, as before
+        if (failed) {
+            try {
+                lyrics = Lyrics::fromJson((co_await m_core->lyricsJson(song.uri)).toUtf8());
+            } catch (const Cancelled &) {
+                co_return;
+            } catch (const SpotifyError &) {
+            }
         }
     }
     if (isCancelled(token) || !isCurrent(song)) {
@@ -1493,9 +1527,22 @@ QCoro::Task<> PlaybackController::runLoadLyrics(Song song, CancelToken token)
     updateActiveLyricLine();
 }
 
+QVariantList PlaybackController::lyricsLinks() const
+{
+    QVariantList links;
+    if (m_lyrics) {
+        for (const auto &[label, url] : m_lyrics->links) {
+            links.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("url"), url}});
+        }
+    }
+    return links;
+}
+
 void PlaybackController::updateActiveLyricLine()
 {
-    const int index = m_lyrics ? m_lyrics->lineIndex(m_livePositionMs) : -1;
+    // lit as heard: the offset moves the lyrics for an output that plays late
+    const qint64 heard = std::max<qint64>(0, qint64(m_livePositionMs) + m_settings->lyricsOffsetMs());
+    const int index = m_lyrics ? m_lyrics->lineIndex(quint32(heard)) : -1;
     if (index != m_activeLyricIndex) {
         m_activeLyricIndex = index;
         emit activeLyricIndexChanged();

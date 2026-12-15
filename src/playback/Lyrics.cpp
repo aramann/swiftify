@@ -25,6 +25,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
 
 #include <algorithm>
 
@@ -102,13 +105,49 @@ std::optional<Lyrics> Lyrics::fromJson(const QByteArray &json)
     lyrics.language = object.value(QStringLiteral("language")).toString();
     lyrics.provider = object.value(QStringLiteral("provider")).toString();
     lyrics.synchronized = object.value(QStringLiteral("syncType")).toString() == QLatin1StringView("lineSynced");
+    lyrics.wordSynchronized = lyrics.synchronized && object.value(QStringLiteral("wordSynced")).toBool();
+    for (const QJsonValue &value : object.value(QStringLiteral("links")).toArray()) {
+        const QJsonArray link = value.toArray();
+        const QUrl url(link.at(1).toString());
+        // only a web page is worth opening
+        if (url.scheme() == QLatin1StringView("https") || url.scheme() == QLatin1StringView("http")) {
+            lyrics.links.append({link.at(0).toString(), url.toString()});
+        }
+    }
+    // a line's words joined as they read: a space before each, unless it runs
+    // on from the one before. the text is laid out from this, so each word's
+    // place in it is known
+    const auto timedWords = [](const QJsonArray &array, QString &text) {
+        QList<LyricWord> words;
+        for (const QJsonValue &value : array) {
+            const QJsonObject word = value.toObject();
+            const QString piece = word.value(QStringLiteral("text")).toString();
+            if (!text.isEmpty() && !word.value(QStringLiteral("joined")).toBool()) {
+                text += u' ';
+            }
+            words.append({int(text.size()), int(piece.size()),
+                          quint32(word.value(QStringLiteral("startTimeMs")).toDouble()),
+                          quint32(word.value(QStringLiteral("endTimeMs")).toDouble())});
+            text += piece;
+        }
+        return words;
+    };
     for (const QJsonValue &value : object.value(QStringLiteral("lines")).toArray()) {
         const QJsonObject line = value.toObject();
-        lyrics.lines.append({
+        LyricLine lyric{
             quint32(line.value(QStringLiteral("startTimeMs")).toDouble()),
             quint32(line.value(QStringLiteral("endTimeMs")).toDouble()),
             line.value(QStringLiteral("words")).toString(),
-        });
+        };
+        if (lyrics.synchronized) {
+            QString sung;
+            lyric.syllables = timedWords(line.value(QStringLiteral("syllables")).toArray(), sung);
+            if (!lyric.syllables.isEmpty()) {
+                lyric.words = sung;
+            }
+            lyric.backingSyllables = timedWords(line.value(QStringLiteral("backing")).toArray(), lyric.backing);
+        }
+        lyrics.lines.append(lyric);
     }
     // spotify gives synced lines no end, so each lasts until the next one
     // starts and the last for a few seconds
@@ -150,6 +189,24 @@ int LyricsModel::rowCount(const QModelIndex &parent) const
     return parent.isValid() ? 0 : int(m_lines.size());
 }
 
+namespace {
+/// a line's timed words as qml reads them
+QVariantList timedWords(const QList<LyricWord> &words)
+{
+    QVariantList list;
+    list.reserve(words.size());
+    for (const LyricWord &word : words) {
+        list.append(QVariantMap{
+            {QStringLiteral("from"), word.from},
+            {QStringLiteral("length"), word.length},
+            {QStringLiteral("start"), word.startTimeMs},
+            {QStringLiteral("end"), word.endTimeMs},
+        });
+    }
+    return list;
+}
+} // namespace
+
 QVariant LyricsModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() >= m_lines.size()) {
@@ -160,13 +217,21 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
     case WordsRole: return line.words;
     case StartTimeMsRole: return line.startTimeMs;
     case EndTimeMsRole: return line.endTimeMs;
+    case SyllablesRole: return timedWords(line.syllables);
+    case BackingRole: return line.backing;
+    case BackingSyllablesRole: return timedWords(line.backingSyllables);
     default: return {};
     }
 }
 
 QHash<int, QByteArray> LyricsModel::roleNames() const
 {
-    return {{WordsRole, "words"}, {StartTimeMsRole, "startTimeMs"}, {EndTimeMsRole, "endTimeMs"}};
+    return {{WordsRole, "words"},
+            {StartTimeMsRole, "startTimeMs"},
+            {EndTimeMsRole, "endTimeMs"},
+            {SyllablesRole, "syllables"},
+            {BackingRole, "backing"},
+            {BackingSyllablesRole, "backingSyllables"}};
 }
 
 void LyricsModel::setLines(const QList<LyricLine> &lines)

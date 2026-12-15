@@ -23,13 +23,28 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
+#include <utility>
 
 namespace swiftify {
+
+/// a word, or a syllable of one, timed: where it sits in its line's text (in
+/// utf-16 units, as qml counts) and when it is sung
+struct LyricWord {
+    int from = 0;
+    int length = 0;
+    quint32 startTimeMs = 0;
+    quint32 endTimeMs = 0;
+};
 
 struct LyricLine {
     quint32 startTimeMs = 0;
     quint32 endTimeMs = 0;
     QString words;
+    /// the line word by word, when the source times each one
+    QList<LyricWord> syllables = {};
+    /// backing vocals sung along with it, and their words
+    QString backing = {};
+    QList<LyricWord> backingSyllables = {};
 };
 
 /// spotify's color-lyrics, as the core returns them (SpotifyLyrics.swift)
@@ -37,6 +52,10 @@ struct Lyrics {
     QString language;
     QString provider;
     bool synchronized = false;
+    /// some line is timed word by word
+    bool wordSynchronized = false;
+    /// the pages of whoever synced them, as label and address
+    QList<std::pair<QString, QString>> links;
     QList<LyricLine> lines;
 
     static std::optional<Lyrics> fromJson(const QByteArray &json);
@@ -61,6 +80,9 @@ public:
         WordsRole = Qt::UserRole + 1,
         StartTimeMsRole,
         EndTimeMsRole,
+        SyllablesRole,
+        BackingRole,
+        BackingSyllablesRole,
     };
 
     explicit LyricsModel(QObject *parent = nullptr);

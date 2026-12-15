@@ -230,6 +230,46 @@ Item {
             }
 
             ContentSection {
+                title: qsTr("Lyrics")
+                symbol: "lyrics"
+
+                ConfigSlider {
+                    text: qsTr("Lyrics timing")
+                    from: -1000
+                    to: 1000
+                    stepSize: 50
+                    value: Settings.lyricsOffsetMs
+                    valueText: (Settings.lyricsOffsetMs > 0 ? "+" : "") + Settings.lyricsOffsetMs + qsTr(" ms")
+                    onMoved: (value) => Settings.lyricsOffsetMs = Math.round(value / 50) * 50
+                }
+                NoteText {
+                    text: qsTr("moves the words earlier, or later below zero, when they run off from what you hear")
+                }
+                OutlinedTextField {
+                    id: spicyLyricsKey
+                    x: 8
+                    width: Math.min(460, parent.width - 16)
+                    placeholder: qsTr("Spicy Lyrics key (sl_pk_…)")
+                    text: Settings.spicyLyricsKey
+                    onAccepted: Settings.spicyLyricsKey = text
+
+                    // kept on leaving the field too, not on every key
+                    Connections {
+                        target: spicyLyricsKey.inputItem
+                        function onActiveFocusChanged() {
+                            if (!spicyLyricsKey.inputItem.activeFocus) {
+                                Settings.spicyLyricsKey = spicyLyricsKey.text
+                            }
+                        }
+                    }
+                }
+                NoteText {
+                    text: qsTr("lyrics timed by the word come from BiniLyrics, Musixmatch, Unison, NetEase and KuGou, ")
+                          + qsTr("which are sent only the song. with your own publishable key from developers.spicylyrics.org, Spicy Lyrics is asked first")
+                }
+            }
+
+            ContentSection {
                 title: qsTr("Sleep Timer")
                 symbol: "bedtime"
 

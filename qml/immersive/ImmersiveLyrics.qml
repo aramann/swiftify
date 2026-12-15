@@ -58,6 +58,11 @@ Item {
         description: Player.lyricsMessage.length > 0 ? qsTranslate("Errors", Player.lyricsMessage) : UiState.catchphrase
     }
 
+    LyricsClock {
+        id: clock
+        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible
+    }
+
     ListView {
         id: list
         objectName: "immersiveLyricsList"
@@ -141,8 +146,22 @@ Item {
             required property int index
             required property string words
             required property int startTimeMs
+            required property int endTimeMs
+            required property var syllables
+            required property string backing
+            required property var backingSyllables
             readonly property bool active: !Player.lyricsSynchronized || Player.activeLyricIndex === index
+            /// an instrumental break: a timed line with no words
+            readonly property bool isBreak: Player.lyricsSynchronized && words.length === 0
+            readonly property bool sweeping: active && Player.lyricsSynchronized
             property bool highlighted: false
+
+            Binding {
+                target: clock
+                property: "breakShown"
+                value: true
+                when: line.active && line.isBreak
+            }
             property real glowStrength: active ? 1 : 0
 
             Behavior on glowStrength {
@@ -150,7 +169,9 @@ Item {
             }
 
             width: list.width - list.leftMargin - list.rightMargin
-            height: label.implicitHeight + 16
+            // from the text itself, so the pill keeps its size while the text fades
+            height: (line.isBreak ? dots.height : label.implicitHeight)
+                    + (backingText.visible ? body.spacing + backingText.implicitHeight : 0) + 16 + 28
 
             property real lag: 0
             transform: Translate { y: line.lag }
@@ -208,24 +229,58 @@ Item {
                 }
             }
 
-            StyledText {
-                id: label
-                objectName: "lyricText"
-                width: parent.width
-                y: 8
-                leftPadding: 24
-                rightPadding: 24
-                topPadding: 14
-                bottomPadding: 14
-                text: line.words.length > 0 ? line.words : "♪"
-                wrapMode: Text.Wrap
-                font.pixelSize: 30
-                font.weight: Font.Bold
-                color: "white"
+            Column {
+                id: body
+                x: 24
+                y: 8 + 14
+                width: parent.width - 48
+                spacing: 6
                 opacity: line.active ? 1 : 0.28
 
                 Behavior on opacity {
                     NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
+                }
+
+                BreakDots {
+                    id: dots
+                    visible: line.isBreak
+                    dot: 13
+                    color: "white"
+                    progress: line.active && line.endTimeMs > line.startTimeMs
+                              ? Math.max(0, Math.min(1, (clock.positionMs - line.startTimeMs) / (line.endTimeMs - line.startTimeMs)))
+                              : -1
+                }
+
+                SungText {
+                    id: label
+                    objectName: "lyricText"
+                    visible: !line.isBreak
+                    width: parent.width
+                    text: line.words.length > 0 ? line.words : "♪"
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 30
+                    font.weight: Font.Bold
+                    restColor: "white"
+                    unsungAlpha: 0.45
+                    syllables: line.syllables
+                    sweeping: line.sweeping
+                    positionMs: line.sweeping ? clock.positionMs : 0
+                }
+
+                // the backing vocals, smaller, under the line
+                SungText {
+                    id: backingText
+                    visible: line.backing.length > 0 && Player.lyricsSynchronized
+                    width: parent.width
+                    text: line.backing
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 21
+                    font.weight: Font.DemiBold
+                    restColor: "white"
+                    unsungAlpha: 0.35
+                    syllables: line.backingSyllables
+                    sweeping: line.sweeping
+                    positionMs: line.sweeping ? clock.positionMs : 0
                 }
 
                 layer.enabled: line.glowStrength > 0.01
@@ -258,11 +313,10 @@ Item {
             }
         }
 
-        footer: StyledText {
+        footer: LyricsCredit {
+            width: list.width - list.leftMargin - list.rightMargin
             leftPadding: 18
             topPadding: 46
-            text: qsTr("Lyrics provided by ") + Player.lyricsProvider
-            font.pixelSize: Appearance.fontSize.smaller
             color: Qt.rgba(1, 1, 1, 0.4)
         }
     }

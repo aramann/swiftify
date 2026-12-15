@@ -78,6 +78,10 @@ class PlaybackController : public QObject {
     Q_PROPERTY(bool hasLyrics READ hasLyrics NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(bool lyricsSynchronized READ lyricsSynchronized NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(QString lyricsProvider READ lyricsProvider NOTIFY lyricsChanged FINAL)
+    /// some line is timed word by word
+    Q_PROPERTY(bool lyricsWordSynchronized READ lyricsWordSynchronized NOTIFY lyricsChanged FINAL)
+    /// the pages of whoever synced the lyrics: {label, url} each
+    Q_PROPERTY(QVariantList lyricsLinks READ lyricsLinks NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(bool loadingLyrics READ isLoadingLyrics NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(QString lyricsMessage READ lyricsMessage NOTIFY lyricsChanged FINAL)
     Q_PROPERTY(int activeLyricIndex READ activeLyricIndex NOTIFY activeLyricIndexChanged FINAL)
@@ -143,6 +147,8 @@ public:
     bool hasLyrics() const { return m_lyrics.has_value(); }
     bool lyricsSynchronized() const { return m_lyrics && m_lyrics->synchronized; }
     QString lyricsProvider() const { return m_lyrics ? m_lyrics->provider : QString(); }
+    bool lyricsWordSynchronized() const { return m_lyrics && m_lyrics->wordSynchronized; }
+    QVariantList lyricsLinks() const;
     bool isLoadingLyrics() const { return m_loadingLyrics; }
     QString lyricsMessage() const { return m_lyricsMessage; }
     int activeLyricIndex() const { return m_activeLyricIndex; }

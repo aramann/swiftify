@@ -462,6 +462,13 @@ async_call!(
     }
 );
 async_call!(
+    /// completes with lyrics timed by the word where any catalog has them, as
+    /// json, or an empty string (lyrics/mod.rs).
+    swiftify_core_find_lyrics_json(request) => |core| {
+        core.find_lyrics_json(request).await
+    }
+);
+async_call!(
     /// completes with a playlist's songs as json, read through the session.
     swiftify_core_playlist_json(playlist_uri) => |core| {
         core.playlist_json(playlist_uri).await

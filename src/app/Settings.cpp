@@ -35,6 +35,8 @@ namespace swiftify {
 namespace {
 
 Settings *s_instance = nullptr;
+// lyrics more than two seconds off are the wrong lyrics, not a late output
+constexpr int kLyricsOffsetLimitMs = 2000;
 
 QString oneOf(const QString &value, std::initializer_list<QString> allowed, const QString &fallback)
 {
@@ -194,6 +196,8 @@ void Settings::load()
         m_statsSource = source;
     }
     m_statsFmUsername = stored<QString>(m_store, "statsFmUsername", m_statsFmUsername).trimmed();
+    m_spicyLyricsKey = stored<QString>(m_store, "spicyLyricsKey", m_spicyLyricsKey).trimmed();
+    m_lyricsOffsetMs = std::clamp(stored<int>(m_store, "lyricsOffsetMs", m_lyricsOffsetMs), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
     m_trackListening = stored<bool>(m_store, "trackListening", m_trackListening);
     m_nativeTitleBar = stored<bool>(m_store, "nativeTitleBar", m_nativeTitleBar);
     m_trayIcon = stored<bool>(m_store, "trayIcon", m_trayIcon);
@@ -552,6 +556,28 @@ void Settings::setStatsFmUsername(const QString &value)
     m_statsFmUsername = trimmed;
     m_store.setValue(QStringLiteral("statsFmUsername"), trimmed);
     emit statsFmUsernameChanged();
+}
+
+void Settings::setSpicyLyricsKey(const QString &value)
+{
+    const QString trimmed = value.trimmed();
+    if (m_spicyLyricsKey == trimmed) {
+        return;
+    }
+    m_spicyLyricsKey = trimmed;
+    m_store.setValue(QStringLiteral("spicyLyricsKey"), trimmed);
+    emit spicyLyricsKeyChanged();
+}
+
+void Settings::setLyricsOffsetMs(int raw)
+{
+    const int value = std::clamp(raw, -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
+    if (m_lyricsOffsetMs == value) {
+        return;
+    }
+    m_lyricsOffsetMs = value;
+    m_store.setValue(QStringLiteral("lyricsOffsetMs"), value);
+    emit lyricsOffsetMsChanged();
 }
 
 void Settings::setTrackListening(bool value)

@@ -2447,6 +2447,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rsa"
 version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2771,16 +2780,23 @@ dependencies = [
 name = "spotify-core"
 version = "0.1.8"
 dependencies = [
+ "anyhow",
+ "base64",
  "env_logger",
+ "flate2",
  "hound",
  "http",
  "librespot",
  "lofty",
+ "log",
  "protobuf",
+ "reqwest",
  "rodio",
+ "roxmltree",
  "rustfft",
  "serde",
  "serde_json",
+ "sha1",
  "swift-bridge",
  "swift-bridge-build",
  "symphonia",

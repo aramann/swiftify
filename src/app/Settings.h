@@ -78,6 +78,12 @@ class Settings : public QObject {
     /// where the stats page reads from: "statsfm" or "local"
     Q_PROPERTY(QString statsSource READ statsSource WRITE setStatsSource NOTIFY statsSourceChanged FINAL)
     Q_PROPERTY(QString statsFmUsername READ statsFmUsername WRITE setStatsFmUsername NOTIFY statsFmUsernameChanged FINAL)
+    /// the person's own spicy lyrics publishable key (sl_pk_), for lyrics timed
+    /// by the word. empty asks spicy lyrics nothing
+    Q_PROPERTY(QString spicyLyricsKey READ spicyLyricsKey WRITE setSpicyLyricsKey NOTIFY spicyLyricsKeyChanged FINAL)
+    /// how much earlier than the song's position lyrics light up, in ms;
+    /// negative lights them later. for an output whose delay is not known
+    Q_PROPERTY(int lyricsOffsetMs READ lyricsOffsetMs WRITE setLyricsOffsetMs NOTIFY lyricsOffsetMsChanged FINAL)
     /// whether songs played here are kept for the local stats
     Q_PROPERTY(bool trackListening READ trackListening WRITE setTrackListening NOTIFY trackListeningChanged FINAL)
     Q_PROPERTY(bool nativeTitleBar READ nativeTitleBar WRITE setNativeTitleBar NOTIFY nativeTitleBarChanged FINAL)
@@ -193,6 +199,10 @@ public:
     void setStatsSource(const QString &value);
     QString statsFmUsername() const { return m_statsFmUsername; }
     void setStatsFmUsername(const QString &value);
+    QString spicyLyricsKey() const { return m_spicyLyricsKey; }
+    void setSpicyLyricsKey(const QString &value);
+    int lyricsOffsetMs() const { return m_lyricsOffsetMs; }
+    void setLyricsOffsetMs(int value);
     bool trackListening() const { return m_trackListening; }
     void setTrackListening(bool value);
     void setWindowControlsOnRight(bool value);
@@ -256,6 +266,8 @@ signals:
     void windowControlsOnRightChanged();
     void statsSourceChanged();
     void statsFmUsernameChanged();
+    void spicyLyricsKeyChanged();
+    void lyricsOffsetMsChanged();
     void trackListeningChanged();
     void nativeTitleBarChanged();
     void trayIconChanged();
@@ -303,6 +315,8 @@ private:
     bool m_windowControlsOnRight = false;
     QString m_statsSource = QStringLiteral("local");
     QString m_statsFmUsername;
+    QString m_spicyLyricsKey;
+    int m_lyricsOffsetMs = 0;
     bool m_trackListening = true;
 #ifdef Q_OS_WIN
     bool m_nativeTitleBar = false;

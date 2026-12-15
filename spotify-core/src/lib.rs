@@ -45,6 +45,7 @@ use tokio::{sync::watch, time::timeout};
 mod artist;
 mod dsp;
 mod file_playback;
+pub mod lyrics;
 pub mod live_input;
 pub mod local;
 mod output;
@@ -1153,6 +1154,54 @@ impl SpotifyCore {
 
         serde_json::to_string(&payload)
             .map_err(|error| format!("failed to encode Spotify lyrics: {error}"))
+    }
+
+    /// lyrics timed by the word where any catalog has them, else the best
+    /// timed by the line, spotify's first (lyrics/mod.rs). `request` is json:
+    /// the track's uri, artist, title, album and durationMs, the cacheDir, and
+    /// the user's spicyKey. completes with json shaped like `lyrics_json`'s
+    /// with every line's syllables and backing vocals added, or an empty
+    /// string when nobody has the words.
+    pub async fn find_lyrics_json(&self, request: String) -> Result<String, String> {
+        let request: lyrics::Request = serde_json::from_str(&request)
+            .map_err(|error| format!("invalid lyrics request: {error}"))?;
+        let session = self.session().ok();
+        let track = Self::parse_playable_uri(&request.uri)
+            .ok()
+            .filter(|uri| matches!(uri, SpotifyUri::Track { .. }));
+        let (spotify, isrc) = match (session, track) {
+            (Some(session), Some(uri)) => {
+                let spotify = {
+                    let (session, uri) = (session.clone(), uri.clone());
+                    tokio::spawn(async move {
+                        let id = SpotifyId::try_from(&uri).ok()?;
+                        match Lyrics::get(&session, &id).await {
+                            Ok(found) => lyrics::from_spotify(found),
+                            Err(error) => {
+                                log::debug!("no spotify lyrics: {error}");
+                                None
+                            }
+                        }
+                    })
+                };
+                let isrc = tokio::spawn(async move {
+                    use librespot::metadata::{Metadata, Track};
+                    let track = Track::get(&session, &uri).await.ok()?;
+                    track
+                        .external_ids
+                        .iter()
+                        .find(|external| external.external_type.eq_ignore_ascii_case("isrc"))
+                        .map(|external| external.id.trim().to_owned())
+                        .filter(|isrc| !isrc.is_empty())
+                });
+                (Some(spotify), Some(isrc))
+            }
+            _ => (None, None),
+        };
+        match lyrics::gather(request, spotify, isrc).await {
+            Some(found) => lyrics::to_json(&found.with_breaks()),
+            None => Ok(String::new()),
+        }
     }
 
     /// a playlist's songs read through the session, as json shaped like the

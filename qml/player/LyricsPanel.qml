@@ -54,6 +54,11 @@ Item {
         description: Player.lyricsMessage.length > 0 ? qsTranslate("Errors", Player.lyricsMessage) : qsTr("i guess bro")
     }
 
+    LyricsClock {
+        id: clock
+        running: Player.lyricsWordSynchronized && Player.activeLyricIndex >= 0 && root.visible && !root.suspended && !root.still
+    }
+
     ListView {
         id: list
         anchors.fill: parent
@@ -127,10 +132,24 @@ Item {
             required property int index
             required property string words
             required property int startTimeMs
+            required property int endTimeMs
+            required property var syllables
+            required property string backing
+            required property var backingSyllables
             readonly property bool active: !Player.lyricsSynchronized || Player.activeLyricIndex === index
+            /// an instrumental break: a timed line with no words
+            readonly property bool isBreak: Player.lyricsSynchronized && words.length === 0
+            readonly property bool sweeping: active && Player.lyricsSynchronized && !root.suspended
+
+            Binding {
+                target: clock
+                property: "breakShown"
+                value: true
+                when: line.active && line.isBreak && !root.suspended && !root.still
+            }
 
             width: list.width - list.leftMargin - list.rightMargin
-            height: text.implicitHeight
+            height: body.implicitHeight
 
             property real lag: 0
             transform: Translate { y: line.lag }
@@ -150,15 +169,11 @@ Item {
             }
 
 
-            StyledText {
-                id: text
+            Column {
+                id: body
                 width: parent.width
                 transformOrigin: Item.TopLeft
-                text: line.words.length > 0 ? line.words : "♪"
-                wrapMode: Text.Wrap
-                font.pixelSize: 22
-                font.weight: Font.Bold
-                color: root.scheme.onSurface
+                spacing: 4
                 // the sung line grows on a spring, or with reduced motion on
                 // the plain ease out the column scrolls with
                 property real springing: line.active ? 1 : 19 / 22
@@ -178,6 +193,43 @@ Item {
                     enabled: !root.suspended && !root.still
                     NumberAnimation { duration: Appearance.duration(280); easing.type: Easing.InOutQuad }
                 }
+
+                BreakDots {
+                    visible: line.isBreak
+                    dot: 9
+                    color: root.scheme.onSurface
+                    progress: line.active && line.endTimeMs > line.startTimeMs
+                              ? Math.max(0, Math.min(1, (clock.positionMs - line.startTimeMs) / (line.endTimeMs - line.startTimeMs)))
+                              : -1
+                }
+
+                SungText {
+                    visible: !line.isBreak
+                    width: parent.width
+                    text: line.words.length > 0 ? line.words : "♪"
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 22
+                    font.weight: Font.Bold
+                    restColor: root.scheme.onSurface
+                    syllables: line.syllables
+                    sweeping: line.sweeping
+                    positionMs: line.sweeping ? clock.positionMs : 0
+                }
+
+                // the backing vocals, smaller, under the line
+                SungText {
+                    visible: line.backing.length > 0 && Player.lyricsSynchronized
+                    width: parent.width
+                    text: line.backing
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    restColor: root.scheme.onSurface
+                    unsungAlpha: 0.3
+                    syllables: line.backingSyllables
+                    sweeping: line.sweeping
+                    positionMs: line.sweeping ? clock.positionMs : 0
+                }
             }
 
             MouseArea {
@@ -188,10 +240,9 @@ Item {
             }
         }
 
-        footer: StyledText {
+        footer: LyricsCredit {
+            width: list.width - list.leftMargin - list.rightMargin
             topPadding: 18
-            text: qsTr("Lyrics provided by ") + Player.lyricsProvider
-            font.pixelSize: Appearance.fontSize.smaller
             color: root.scheme.outline
         }
     }

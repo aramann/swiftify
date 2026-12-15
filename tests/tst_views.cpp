@@ -934,6 +934,85 @@ private slots:
         QVERIFY(glyphPixels > 100);
     }
 
+    /// a line timed by the word is bright up to where the song is and dim
+    /// past it, the edge inside the word being sung
+    void aWordTimedLineIsSungUpToWhereTheSongIs()
+    {
+        Rig rig;
+        rig.settings.setPerformanceMode(true);
+        QFile lyrics(rig.directory.filePath(QStringLiteral("sung.lrc")));
+        QVERIFY(lyrics.open(QIODevice::WriteOnly));
+        lyrics.write("[00:00.00]placeholder\n");
+        lyrics.close();
+        Song song;
+        song.uri = QUrl::fromLocalFile(rig.directory.filePath(QStringLiteral("sung.flac"))).toString();
+        song.durationMs = 200'000;
+        rig.player.play(song, {song});
+        Rig::settle();
+        QCOMPARE(rig.player.activeLyricIndex(), 0);
+        // "Every day goes", "Every" in two syllables
+        LyricLine line{0, 200'000, QStringLiteral("Every day goes")};
+        line.syllables = {{0, 2, 1000, 1200}, {2, 3, 1200, 1400}, {6, 3, 2000, 3000}, {10, 4, 3000, 4000}};
+        rig.player.lyrics()->setLines({line});
+        const auto panel = rig.show(QStringLiteral("ImmersiveLyrics"));
+        QVERIFY(panel);
+        panel->setWidth(700);
+        auto *list = panel->findChild<QQuickItem *>(QStringLiteral("immersiveLyricsList"));
+        QVERIFY(list);
+        list->setProperty("contentY", -120.0);
+        Rig::settle();
+        QQuickItem *row = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 0)));
+        QVERIFY(row);
+        auto *label = row->findChild<QQuickItem *>(QStringLiteral("lyricText"));
+        QVERIFY(label);
+        row->setProperty("glowStrength", 0.0);
+        row->findChild<QQuickItem *>(QStringLiteral("lyricHighlight"))->setVisible(false);
+        // half way through "day"
+        label->setProperty("positionMs", 2500.0);
+        Rig::settle();
+        QVERIFY(label->property("sweepShown").toBool());
+        const QVariantMap edge = label->property("edge").toMap();
+        const QRectF day = [&] {
+            QRectF rect;
+            QMetaObject::invokeMethod(label, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, 6));
+            return rect;
+        }();
+        const QRectF goes = [&] {
+            QRectF rect;
+            QMetaObject::invokeMethod(label, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, 10));
+            return rect;
+        }();
+        QVERIFY(edge.value(QStringLiteral("x")).toReal() > day.x());
+        QVERIFY(edge.value(QStringLiteral("x")).toReal() < goes.x());
+        if (!rig.gpu) return;
+
+        rig.window->setColor(Qt::black);
+        QVERIFY(QQmlProperty(list, QStringLiteral("layer.enabled")).write(false));
+        rig.render();
+        const qreal ratio = rig.window->devicePixelRatio();
+        const QPointF origin = label->mapToScene(QPointF());
+        const QImage image = rig.render().copy(QRect(qRound(origin.x() * ratio), qRound(origin.y() * ratio),
+                                                     qRound(label->width() * ratio), qRound(label->height() * ratio)));
+        const QString preview = qEnvironmentVariable("SWIFTIFY_LYRICS_PREVIEW");
+        if (!preview.isEmpty()) {
+            QVERIFY(image.save(preview + QStringLiteral(".sweep.png")));
+        }
+        // the brightest glyph pixel between two x positions of the label
+        const auto brightest = [&](qreal from, qreal to) {
+            int most = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = qRound(from * ratio); x < qMin(image.width(), qRound(to * ratio)); ++x) {
+                    most = qMax(most, image.pixelColor(x, y).lightness());
+                }
+            }
+            return most;
+        };
+        // "Every" is sung, "goes" is not
+        QVERIFY2(brightest(0, day.x() - 4) > 230, qPrintable(QString::number(brightest(0, day.x() - 4))));
+        QVERIFY2(brightest(goes.x() + 2, label->width()) < 160, qPrintable(QString::number(brightest(goes.x() + 2, label->width()))));
+    }
+
     void collectionHeroKeepsPillButtonsWhileTheyFit()
     {
         Rig rig;

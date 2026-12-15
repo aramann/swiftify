@@ -668,5 +668,11 @@
   "not a spotify artist: %1": "Этот адрес не является страницей исполнителя Spotify: %1",
   "the artist could not be read: %1": "Не удалось обработать сведения об исполнителе: %1",
   "a required string was missing": "Отсутствует обязательный параметр",
-  "a string was not valid utf-8": "Текст содержит некорректную последовательность UTF-8"
+  "a string was not valid utf-8": "Текст содержит некорректную последовательность UTF-8",
+  "Lyrics timing": "Сдвиг текста песни",
+  " ms": " мс",
+  "moves the words earlier, or later below zero, when they run off from what you hear": "сдвигает слова раньше, а ниже нуля позже, если они расходятся с тем, что слышно",
+  "Spicy Lyrics key (sl_pk_…)": "Ключ Spicy Lyrics (sl_pk_…)",
+  "lyrics timed by the word come from BiniLyrics, Musixmatch, Unison, NetEase and KuGou, ": "текст по словам берётся из BiniLyrics, Musixmatch, Unison, NetEase и KuGou, ",
+  "which are sent only the song. with your own publishable key from developers.spicylyrics.org, Spicy Lyrics is asked first": "им передаётся только сама песня. с твоим публичным ключом с developers.spicylyrics.org первым спрашивается Spicy Lyrics"
 }

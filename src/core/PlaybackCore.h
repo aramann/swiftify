@@ -59,6 +59,10 @@ public:
     virtual QCoro::Task<> playFile(QString path) = 0;
     virtual QCoro::Task<> restartAudioOutput() = 0;
     virtual QCoro::Task<QString> lyricsJson(QString spotifyUri) = 0;
+    /// lyrics timed by the word where any catalog has them (lyrics/mod.rs in
+    /// the core). `request` is json: uri, artist, title, album, durationMs,
+    /// cacheDir and spicyKey. an empty string when nobody has the words
+    virtual QCoro::Task<QString> findLyricsJson(QString request) = 0;
     /// a playlist's songs read through the session, shaped like the web api's
     /// items page. the web api only gives the songs of the person's own and
     /// collaborative playlists

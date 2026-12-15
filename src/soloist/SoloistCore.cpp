@@ -1005,6 +1005,11 @@ QCoro::Task<QString> SoloistCore::lyricsJson(QString spotifyUri)
     co_return co_await m_fallback->lyricsJson(spotifyUri);
 }
 
+QCoro::Task<QString> SoloistCore::findLyricsJson(QString request)
+{
+    co_return co_await m_fallback->findLyricsJson(request);
+}
+
 QCoro::Task<QString> SoloistCore::playlistJson(QString playlistUri)
 {
     co_return co_await m_fallback->playlistJson(playlistUri);

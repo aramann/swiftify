@@ -82,6 +82,12 @@ void swiftify_core_crossfade_track(const SwiftifyCore *core, uint64_t request_id
 void swiftify_core_restart_audio_output(const SwiftifyCore *core, uint64_t request_id);
 void swiftify_core_lyrics_json(const SwiftifyCore *core, uint64_t request_id,
                                const char *spotify_uri);
+/* lyrics timed by the word where any catalog has them, else the best timed by
+ * the line. request is json: uri, artist, title, album, durationMs, cacheDir,
+ * spicyKey. completes with json like swiftify_core_lyrics_json's with each
+ * line's syllables and backing vocals, or an empty string. */
+void swiftify_core_find_lyrics_json(const SwiftifyCore *core, uint64_t request_id,
+                                    const char *request);
 /* a playlist's songs read through the session, which still has them for a
  * playlist someone else made. completes with json shaped like the web api's
  * /v1/playlists/{id}/items page. */
