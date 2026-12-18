@@ -79,6 +79,9 @@ constexpr qint64 kRouteDelayMs = 80;
 constexpr int kReplayAfterMs = 5'000;
 /// a position this close to the end is near it
 constexpr qint64 kNearEndMs = 3'000;
+/// what soloist starts this soon after a song of swiftify's ended is its
+/// autoplay going on from it, not anyone's choice
+constexpr qint64 kAutoplayWindowMs = 5'000;
 /// how long a login handed to soloist gets to arrive
 constexpr int kPairTimeoutMs = 10'000;
 /// how long soloist's zeroconf server is looked for
@@ -479,13 +482,23 @@ void SoloistCore::followRemote()
 {
     // a play of swiftify's own is under way, or a song's end is being handed
     // over: what soloist says now is not someone else's doing
-    // (a gate stays shut after swiftify's queue has run out; only just after
-    // a song's end is what plays soloist's own doing)
-    if (m_playsInFlight > 0 || (m_gated && nowMs() - m_gatedAtMs < 2'000) || m_endOfTrack || !m_loggedIn) {
+    if (m_playsInFlight > 0 || m_endOfTrack || !m_loggedIn) {
         return;
     }
     const bool sounding = m_status == Status::Playing || m_status == Status::Buffering;
-    if (sounding && !m_itemUri.isEmpty() && m_itemUri != m_expectedUri) {
+    const bool foreign = sounding && !m_itemUri.isEmpty() && m_itemUri != m_expectedUri;
+    // just after a song's end, what plays is soloist's autoplay. what follows
+    // is swiftify's to say, by its own queue, and when that has run out
+    // nothing is: autoplay taken for someone's choice would play on in its
+    // place. stopped, as where soloist plays to the speakers no gate holds it
+    if (m_endedAtMs > 0 && nowMs() - m_endedAtMs < kAutoplayWindowMs) {
+        if (foreign) {
+            qCDebug(lcSoloist) << "Stopping soloist's autoplay of" << m_itemUri;
+            stopSoloist();
+        }
+        return;
+    }
+    if (foreign) {
         qCInfo(lcSoloist) << "Playing" << m_itemUri << "as started from elsewhere";
         m_remote = true;
         m_expectedUri = m_itemUri;
@@ -681,7 +694,6 @@ void SoloistCore::gate(bool closed)
         return;
     }
     m_gated = closed;
-    m_gatedAtMs = nowMs();
     try {
         m_fallback->setVolume(closed ? 0.0f : (m_fallbackPlays ? m_volume : 1.0f));
     } catch (const SpotifyError &) {
@@ -927,6 +939,7 @@ QCoro::Task<> SoloistCore::playTrack(QString spotifyUri)
     ++m_playsInFlight;
     const auto settled = qScopeGuard([this] { --m_playsInFlight; });
     m_remote = false;
+    m_endedAtMs = 0;
     co_await ensureReady(resets);
     if (request != m_requests) {
         throw SpotifyError(SpotifyError::Kind::Superseded, QStringLiteral("superseded"));
@@ -1154,6 +1167,7 @@ bool SoloistCore::takeEndOfTrack()
     qCDebug(lcSoloist) << "End of" << m_expectedUri;
     m_endOfTrack = false;
     m_endAtMs = 0;
+    m_endedAtMs = nowMs();
     // until the next song has started, or play is pressed again
     gate(true);
     // once per song: whatever plays next sets it up again
@@ -1192,6 +1206,7 @@ void SoloistCore::reset()
     m_endAtMs = 0;
     m_fallbackPlays = !engaged();
     m_remote = false;
+    m_endedAtMs = 0;
     m_reportedPlaying.reset();
     gate(false);
     m_fallback->reset();

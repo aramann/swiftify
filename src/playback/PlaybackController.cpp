@@ -32,6 +32,7 @@
 #include <QLoggingCategory>
 #include <QQmlEngine>
 #include <QRandomGenerator>
+#include <QSignalBlocker>
 
 #include <QCoroTimer>
 
@@ -233,6 +234,7 @@ void PlaybackController::adoptRemoteSong(const Song &song)
         m_history.append(*m_currentSong);
     }
     m_remote = true;
+    m_queueRanOut = false;
     m_crossfadeStarted = false;
     m_playbackNeedsLoad = false;
     // a song restored from the last run, waiting for play, is not what plays
@@ -726,6 +728,11 @@ bool PlaybackController::extendContext(const QString &context, const QList<Song>
     queueDidChange();
     syncMediaSession();
     schedulePlaybackSave();
+    // songs that came too late for the end of the queue: it goes on with them,
+    // as it would have had they come in time
+    if (m_queueRanOut) {
+        advanceToNext(0, true);
+    }
     return true;
 }
 
@@ -748,6 +755,19 @@ QList<Song> PlaybackController::trimContext(const QString &context, int keep)
     syncMediaSession();
     schedulePlaybackSave();
     return dropped;
+}
+
+bool PlaybackController::replaceUpcoming(const QString &context, const QList<Song> &songs)
+{
+    if (context.isEmpty() || context != m_queueContext) {
+        return false;
+    }
+    // in one step: the queue never looks run dry to whoever tops it up
+    {
+        const QSignalBlocker quiet(this);
+        trimContext(context, 0);
+    }
+    return extendContext(context, songs);
 }
 
 void PlaybackController::playNext(const Song &song)
@@ -834,6 +854,7 @@ void PlaybackController::startPlayback(const Song &song, bool recordHistory, boo
 {
     // playing a song here takes over from whatever started one elsewhere
     m_remote = false;
+    m_queueRanOut = false;
     if (recordHistory && m_currentSong && !m_currentSong->isSameInstance(song)) {
         m_history.append(*m_currentSong);
     }
@@ -1522,6 +1543,7 @@ void PlaybackController::handleEndOfTrack()
     } catch (const SpotifyError &) {
     }
     m_playbackNeedsLoad = true;
+    m_queueRanOut = true;
     setPlaying(false);
     setStatus(QStringLiteral("Finished"));
     syncMediaSession();
@@ -1781,6 +1803,7 @@ void PlaybackController::reset()
     m_playingFromUserQueue = false;
     setCurrentSong(std::nullopt);
     m_playbackNeedsLoad = false;
+    m_queueRanOut = false;
     m_restoredPlayback = false;
     m_resumePositionMs = 0;
     m_audioOutputNeedsRestart = false;

@@ -35,6 +35,9 @@ Rectangle {
         input.selectAll()
     }
 
+    // gone with its page, it must not go on taking what is typed
+    onVisibleChanged: if (!visible) input.focus = false
+
     implicitWidth: 260
     implicitHeight: 40
     radius: height / 2

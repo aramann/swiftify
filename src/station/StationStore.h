@@ -29,6 +29,8 @@
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
+#include <functional>
+#include <memory>
 #include <optional>
 
 class QQmlEngine;
@@ -46,11 +48,13 @@ class SpotifySession;
 
 /// the flow: one queue that never ends, of whatever there is, no genre or
 /// artist chosen. songs new to the person, from spotify's radio of songs
-/// they love and from the mixes spotify makes them, with saved songs they
-/// have not heard in a while among them, a third or so. a song skipped
-/// early tells against the radio it came from, a song saved along the way
-/// becomes a radio of its own, and the mood (calmer to livelier) keeps to
-/// how energetic spotify measured each song to be.
+/// they love, with saved songs they have not heard in a while among them, a
+/// third or so. only saved songs are made radios of: what the flow itself
+/// came up with, heard out or not, would lead it further off with each radio.
+/// a song skipped early tells against the radio it came from, one banished
+/// takes what is like it along, a song saved along the way becomes a radio
+/// of its own, and the mood (calmer to livelier) keeps to how energetic
+/// spotify measured each song to be.
 ///
 /// it is a queue of the player's (PlaybackController::playContext), topped
 /// up as it runs low, which playing anything else ends.
@@ -91,6 +95,11 @@ public:
     /// the person does not want `song` in the flow: it is left out from now
     /// on, its artist less often, and if it is playing in the flow the next song plays
     Q_INVOKABLE void dislike(const swiftify::Song &song);
+    /// the person wants nothing like `song`: it is out, and so is its artist
+    /// unless they saved several songs of theirs; the rest of the radio it
+    /// came from goes, queued songs too, and the artists spotify puts next
+    /// to it come less often. the name of the artist, when they are out too
+    Q_INVOKABLE QString banish(const swiftify::Song &song);
     /// `song` may play in the flow again
     Q_INVOKABLE void undislike(const swiftify::Song &song);
     Q_INVOKABLE bool isDisliked(const QString &uri) const { return m_taste.isDisliked(uri); }
@@ -118,9 +127,20 @@ private:
     QCoro::Task<bool> growPool(CancelToken token);
     /// learns how lively the songs not yet known are
     QCoro::Task<> learnLiveliness(QList<Song> songs, CancelToken token);
-    /// the radios to ask for next: songs saved along the way, then ones heard
-    /// a lot of late, then any saved, and one of spotify's mixes now and then
+    /// the radios to ask for next: songs saved along the way, then saved ones
+    /// heard a lot of late, then any saved. spotify's mixes for the account
+    /// only stand in for someone with hardly a song saved
     QStringList nextSeeds(int count);
+    /// songs from all but the latest few radios leave the pool: what is left
+    /// of a radio after its turns is what chance passed over, and the same
+    /// few radios for hours make the flow all of a kind
+    void dropOldRadios();
+    /// what spotify puts next to `song`, turned down, is less welcome
+    QCoro::Task<> runTellAgainstLike(Song song, CancelToken token);
+    /// takes the queued songs `unwanted` picks out of what is to play
+    void dropQueued(const std::function<bool(const Song &)> &unwanted);
+    /// saved songs by each artist, by station::leadArtist
+    QHash<QString, int> savedByArtist() const;
     /// where a song is among the songs known here, from the calmest to the
     /// liveliest (suits)
     std::optional<double> rankOf(const Song &song) const;
@@ -133,6 +153,8 @@ private:
 
     void followPlayer();
     void topUpIfLow();
+    /// a top-up added nothing: it is tried again soon, sooner than the next song
+    void topUpFailed();
     /// the song that played was skipped or heard, and what that says
     void judge(const Song &song, qint64 heardMs);
     /// less of the radio `song` came from, and not its artist for a while
@@ -156,6 +178,12 @@ private:
     bool m_starting = false;
     bool m_wasActive = false;
     TaskSlot m_work;
+    /// tries a top-up that failed again
+    QTimer m_retry;
+    /// gives up on a top-up that spotify never answers
+    QTimer m_stall;
+    /// top-ups in a row that added nothing
+    int m_failures = 0;
     QRandomGenerator *m_random;
 
     /// suggestions not yet played, and the seed each came from
@@ -164,6 +192,8 @@ private:
     QHash<QString, QString> m_seedOf;
     QSet<QString> m_queued;
     QSet<QString> m_usedSeeds;
+    /// the seeds in the order their radios were asked for
+    QStringList m_seedOrder;
     /// songs saved while the flow played them, still to be made radios of
     QStringList m_savedSeeds;
     /// artists skipped, left out for a while: artist and songs to go
@@ -173,6 +203,8 @@ private:
     /// every known liveliness, sorted
     QList<float> m_ordered;
     TaskSlot m_learning;
+    /// withdraws every runTellAgainstLike as the flow goes
+    CancelToken m_gone = std::make_shared<bool>(false);
     QString m_livelinessPath;
     QTimer m_livelinessSave;
 

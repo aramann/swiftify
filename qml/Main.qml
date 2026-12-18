@@ -859,6 +859,29 @@ ApplicationWindow {
         id: songMenu
     }
 
+    // a press outside the text field typed in leaves it: buttons and rows do
+    // not take the focus, and a field that kept it would keep space too. over
+    // everything, and only watching, so the press still lands where it was meant
+    Item {
+        anchors.fill: parent
+        z: 1000
+
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: {
+                const field = window.activeFocusItem
+                if (!active || !(field instanceof TextInput || field instanceof TextEdit)) {
+                    return
+                }
+                // the field with the box drawn around it
+                const box = field.parent ?? field
+                if (!box.contains(box.mapFromItem(null, point.scenePosition))) {
+                    field.focus = false
+                }
+            }
+        }
+    }
+
     Shortcut { sequence: "Space"; enabled: Player.hasSong; onActivated: Player.togglePlayback() }
     // on macos the menu bar carries these (MacMenuBar), and two owners of a
     // key would leave neither acting

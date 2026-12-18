@@ -681,6 +681,49 @@ private slots:
         QTRY_VERIFY(player.currentSong().uri != first.uri);
         QVERIFY(flow.isActive());
 
+        // When: a new song is banished, whose own radio has an artist queued from another radio
+        const auto isNew = [&](const Song &song) { return !isSaved(song); };
+        const auto radioOf = [](const Song &song) { return song.name.section(u'n', 0, 0); };
+        const QList<Song> before = player.upNextSongs();
+        const auto banished = std::find_if(before.cbegin(), before.cend(), isNew);
+        QVERIFY(banished != before.cend());
+        const auto like = std::find_if(before.cbegin(), before.cend(),
+                                       [&](const Song &song) { return isNew(song) && radioOf(song) != radioOf(*banished); });
+        QVERIFY(like != before.cend());
+        QCOMPARE(flow.banish(*banished), banished->artists);
+        const auto queuedFrom = [&](const QString &radio) {
+            const QList<Song> upcoming = player.upNextSongs();
+            return std::any_of(upcoming.cbegin(), upcoming.cend(), [&](const Song &song) { return isNew(song) && radioOf(song) == radio; });
+        };
+        // Then: the rest of the radio it came from is gone from the queue
+        QVERIFY(!queuedFrom(radioOf(*banished)));
+        QVERIFY(player.upNextSongs().size() > 0);
+        // and then the artist like it, once spotify says who that is
+        const auto findCall = [&](const QString &name, const QString &argument) {
+            return std::find_if(rig.core.pending.cbegin(), rig.core.pending.cend(),
+                                [&](const auto &call) { return call->name == name && call->argument == argument; });
+        };
+        const auto isPending = [&](const QString &name, const QString &argument) {
+            return findCall(name, argument) != rig.core.pending.cend();
+        };
+        const auto settleCall = [&](const QString &name, const QString &argument, const QString &payload) {
+            const auto call = *findCall(name, argument);
+            rig.core.pending.removeOne(call);
+            call->succeed(payload);
+        };
+        QTRY_VERIFY(isPending(QStringLiteral("radio"), banished->uri));
+        settleCall(QStringLiteral("radio"), banished->uri, QStringLiteral(R"({"uri":"spotify:playlist:alike"})"));
+        const QJsonArray alike {QJsonObject {{QStringLiteral("item"), track(QStringLiteral("another"), like->artists)}},
+                                QJsonObject {{QStringLiteral("item"), track(QStringLiteral("more"), QStringLiteral("Old 3"))}}};
+        QTRY_VERIFY(isPending(QStringLiteral("playlist"), QStringLiteral("spotify:playlist:alike")));
+        settleCall(QStringLiteral("playlist"), QStringLiteral("spotify:playlist:alike"),
+                   QString::fromUtf8(QJsonDocument(QJsonObject {{QStringLiteral("items"), alike}}).toJson()));
+        QTRY_VERIFY(([&] {
+            const QList<Song> upcoming = player.upNextSongs();
+            return std::none_of(upcoming.cbegin(), upcoming.cend(), [&](const Song &song) { return song.artists == like->artists; });
+        }()));
+        QVERIFY(flow.isActive());
+
         // When: something else plays, the flow is over
         player.playSong(queue.constLast());
         QVERIFY(!flow.isActive());

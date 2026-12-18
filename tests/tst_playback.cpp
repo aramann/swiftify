@@ -320,6 +320,31 @@ private slots:
         QVERIFY(!rig.player.extendContext(QStringLiteral("flow"), songs.mid(3)));
     }
 
+    void aQueueOfItsOwnThatRanOutGoesOnWithWhatComesLate()
+    {
+        // Given: a context's queue played to its end before more came
+        Rig rig;
+        const QList<Song> songs = makeQueue(3);
+        rig.player.playContext(QStringLiteral("flow"), songs.mid(0, 1));
+        rig.finishLoading();
+        rig.core.duration = 200'000;
+        rig.core.position = 199'500;
+        rig.core.endOfTrack = true;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.session.status(), QStringLiteral("Finished"), 2000);
+
+        // When: the songs come after all
+        QVERIFY(rig.player.extendContext(QStringLiteral("flow"), songs.mid(1)));
+
+        // Then: it goes on with them
+        QCOMPARE(rig.player.currentSong().uri, songs[1].uri);
+        rig.finishLoading();
+        QVERIFY(rig.player.isPlaying());
+
+        // and songs added to a queue still playing wait their turn
+        QVERIFY(rig.player.extendContext(QStringLiteral("flow"), makeQueue(1)));
+        QCOMPARE(rig.player.currentSong().uri, songs[1].uri);
+    }
+
     void aQueueOfItsOwnDropsWhatItQueuedPastTheNext()
     {
         Rig rig;

@@ -336,6 +336,23 @@ private slots:
         QVERIFY(waitForEnd());
     }
 
+    void autoplayAfterTheEndIsStoppedNotFollowed()
+    {
+        // swiftify's queue has run out: soloist's autoplay is not someone's
+        // choice to go on with, and where it plays to the speakers it is stopped
+        QSignalSpy started(m_core.get(), &PlaybackCore::remoteTrackStarted);
+        QCoro::waitFor(m_core->playTrack(QStringLiteral("spotify:track:a")));
+        m_soloist->sendPosition(199'990);
+        QVERIFY(waitForEnd());
+        m_soloist->commands.clear();
+        m_soloist->sendTrack(QStringLiteral("spotify:track:autoplay"), 180'000);
+        m_soloist->sendStatus(QStringLiteral("playing"));
+        m_soloist->sendPosition(0);
+        QTRY_VERIFY(m_soloist->commandNames().contains(QStringLiteral("pause")));
+        QTest::qWait(200);
+        QCOMPARE(started.count(), 0);
+    }
+
     void aSongPlayedFromElsewhereMidwayIsNotAnEnd()
     {
         // picked in the spotify app on a phone, halfway through

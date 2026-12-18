@@ -3594,6 +3594,71 @@ Flickable {
         QVERIFY(publicRow()->isVisible());
     }
 
+    /// space plays and pauses whatever was typed before: a press outside a
+    /// text field leaves it, and so does its going away
+    void spacePlaysAndPausesOnceTheSearchIsLeft()
+    {
+        Rig rig;
+        // the library, without which there is only the setup
+        rig.session.setInitialLibraryLoader({});
+        rig.credentials.items.insert(CredentialStore::Account::Library,
+                                     {QStringLiteral("client"), QStringLiteral("refresh"),
+                                      OAuthFlow::kLibraryAuthorizationVersion, {}, QStringLiteral("access"),
+                                      QDateTime::currentDateTimeUtc().addSecs(1800)});
+        rig.session.restoreSavedSessions();
+        QTRY_VERIFY(rig.session.isLibraryConnected());
+        rig.settings.setTrayIcon(false);
+        rig.settings.setPerformanceMode(true);
+        Song song;
+        song.name = QStringLiteral("Song");
+        song.uri = QUrl::fromLocalFile(QStringLiteral("/music/song.flac")).toString();
+        rig.player.play(song, {song});
+        Rig::settle();
+        rig.core.take(QStringLiteral("playFile"))->succeed();
+        Rig::settle();
+        QQmlComponent component(&rig.engine, QUrl(QStringLiteral("qrc:/qt/qml/Swiftify/qml/Main.qml")));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(object.get());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        const auto spaceToggles = [&] {
+            const bool before = rig.player.isPlaying();
+            QTest::keyClick(window, Qt::Key_Space);
+            Rig::settle();
+            return rig.player.isPlaying() != before;
+        };
+        QVERIFY(spaceToggles());
+
+        // a playlist's search field, typed in: space is a space
+        rig.library.selectPlaylist(rig.localFiles.createPlaylist(QStringLiteral("Mine"), {}, {}, {}));
+        auto *search = window->findChild<QQuickItem *>(QStringLiteral("toolbarSearch"));
+        QVERIFY(search);
+        QTRY_VERIFY(search->isVisible() && search->width() > 100);
+        const auto clickSearch = [&] {
+            QTest::mouseClick(window, Qt::LeftButton, {},
+                              search->mapToScene({search->width() / 2, search->height() / 2}).toPoint());
+            Rig::settle();
+        };
+        clickSearch();
+        QVERIFY(search->property("editing").toBool());
+        QVERIFY(!spaceToggles());
+        QCOMPARE(search->property("text").toString(), QStringLiteral(" "));
+
+        // a press on the page leaves the field
+        QTest::mouseClick(window, Qt::LeftButton, {}, QPoint(window->width() / 2, window->height() / 2));
+        Rig::settle();
+        QVERIFY(!search->property("editing").toBool());
+        QVERIFY(spaceToggles());
+
+        // so does the page it belongs to going away
+        clickSearch();
+        QVERIFY(search->property("editing").toBool());
+        rig.library.showHome();
+        QTRY_VERIFY(!search->isVisible());
+        QVERIFY(spaceToggles());
+    }
+
     void aNarrowWindowClosesItsRightPanels()
     {
         Rig rig;

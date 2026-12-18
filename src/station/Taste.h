@@ -23,38 +23,38 @@
 #include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
-#include <QList>
 #include <QString>
 
 namespace swiftify::station {
 
 /// what the flow has learnt of the person's taste, kept between sessions:
-/// songs skipped early, songs heard to the end, and songs they said they do
-/// not want. skips and finishes fade, half gone in a month, so a bad day
-/// does not count forever; a song said to be unwanted stays so until it is
-/// wanted again.
+/// songs skipped early, songs heard to the end, and songs and artists they
+/// said they do not want. skips and finishes fade, half gone in a month, so a
+/// bad day does not count forever; what is said to be unwanted stays so until
+/// it is wanted again.
 class Taste {
 public:
     /// a skipped song, and its artist a little
     void noteSkip(const Song &song, const QDateTime &now);
-    /// a song heard to the end, its artist a little more welcome; a new one
-    /// is kept to make a radio of (finishedLately)
-    void noteFinished(const Song &song, bool isNew, const QDateTime &now);
+    /// a song heard to the end, its artist a little more welcome
+    void noteFinished(const Song &song, const QDateTime &now);
     /// the person does not want the song in the flow; counts against its artist as two skips
     void dislike(const Song &song, const QDateTime &now);
-    /// the song is wanted again
+    /// nor anything else by its artist
+    void banish(const Song &song, const QDateTime &now);
+    /// `song` is like one turned down (they share a radio): its artist comes less often
+    void noteLikeUnwanted(const Song &song, const QDateTime &now);
+    /// the song is wanted again, and its artist when it was this song that had them left out
     void undislike(const Song &song);
 
     bool isDisliked(const QString &uri) const { return m_disliked.contains(uri); }
     /// skips of the song as they stand now, faded
     double skips(const QString &uri, const QDateTime &now) const;
-    /// a song left out of the flow: unwanted, or skipped again and again
+    /// a song left out of the flow: it or its artist unwanted, or skipped again and again
     bool rejects(const Song &song, const QDateTime &now) const;
     /// how welcome a song is, 0 to 1: lower for one skipped, and for an
     /// artist skipped more than heard out, though never quite gone
     double welcome(const Song &song, const QDateTime &now) const;
-    /// new songs heard to the end lately, the latest first, for radios of their own
-    QStringList finishedLately(const QDateTime &now) const;
 
     QJsonObject toJson(const QDateTime &now) const;
     static Taste fromJson(const QJsonObject &json);
@@ -72,8 +72,8 @@ private:
     QHash<QString, Fading> m_artistSkips;
     QHash<QString, Fading> m_artistFinishes;
     QHash<QString, QDateTime> m_disliked;
-    /// new songs heard out, uri and when
-    QList<QPair<QString, QDateTime>> m_finished;
+    /// artists left out, and the uri of the song that had them so
+    QHash<QString, QString> m_banished;
 };
 
 } // namespace swiftify::station

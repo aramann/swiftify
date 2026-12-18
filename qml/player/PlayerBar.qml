@@ -361,7 +361,7 @@ Item {
                 spacing: 0
 
                 // in the flow, a song can be turned down outright, however
-                // much of it was heard
+                // much of it was heard, and what is like it with it
                 IconButton {
                     id: dislike
                     anchors.verticalCenter: parent.verticalCenter
@@ -370,10 +370,12 @@ Item {
                     symbol: "thumb_down"
                     size: 28
                     iconSize: 18
-                    tooltip: qsTr("Not for Me")
+                    tooltip: qsTr("Nothing Like This")
                     onClicked: {
-                        Station.dislike(Player.currentSong)
-                        UiState.toastRequested(qsTr("Won't play in the Flow again"))
+                        const artist = Station.banish(Player.currentSong)
+                        UiState.toastRequested(artist.length > 0
+                                               ? qsTr("No more %1 in the Flow, and less like it").arg(artist)
+                                               : qsTr("This song is out of the Flow, and there will be less like it"))
                     }
                 }
                 SaveStar {

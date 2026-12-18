@@ -727,8 +727,9 @@
   "Couldn't find anything to play in the flow. Try again in a moment.": "Не нашлось, что поставить в поток. Попробуйте чуть позже.",
   "Couldn't start the flow: %1": "Не получилось запустить поток: %1",
   "Up Next in the Flow": "Дальше в потоке",
-  "Not for Me": "Не нравится",
-  "Won't play in the Flow again": "Больше не будет играть в потоке",
+  "Nothing Like This": "Больше такого не ставить",
+  "No more %1 in the Flow, and less like it": "%1 больше не будет в потоке, и похожего станет меньше",
+  "This song is out of the Flow, and there will be less like it": "Этого трека больше не будет в потоке, и похожего станет меньше",
   "Allow in the Flow Again": "Снова включать в поток",
   "Keep out of the Flow": "Не включать в поток"
 }

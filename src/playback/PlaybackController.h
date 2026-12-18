@@ -195,11 +195,15 @@ public:
     /// it may add to, until anything else is played
     void playContext(const QString &context, const QList<Song> &songs);
     /// adds `songs` to the end of the queue while it is still the one
-    /// `context` made; false when it no longer is
+    /// `context` made; false when it no longer is. a queue that had played
+    /// to its end goes on with them
     bool extendContext(const QString &context, const QList<Song> &songs);
     /// drops what `context` queued past the next `keep` songs, while the queue
     /// is still its own; the songs dropped, none when it is not
     QList<Song> trimContext(const QString &context, int keep);
+    /// what is to play after the current song becomes `songs`, while the
+    /// queue is still the one `context` made; false when it no longer is
+    bool replaceUpcoming(const QString &context, const QList<Song> &songs);
     /// debugging: plays a song whose load never finishes, so the loading
     /// animation of every visualizer can be watched for as long as wanted.
     /// it waits as a real load does, until paused, skipped or replaced
@@ -351,6 +355,8 @@ private:
     /// resume, an output rebuild. empty once it finished or was withdrawn.
     TaskSlot m_playbackRequest;
     bool m_playbackNeedsLoad = false;
+    /// the queue played to its end, and nothing has played since
+    bool m_queueRanOut = false;
     bool m_restoredPlayback = false;
     quint32 m_resumePositionMs = 0;
     /// what plays was started elsewhere: skips go to the core, and what

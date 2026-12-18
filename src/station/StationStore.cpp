@@ -57,6 +57,14 @@ constexpr int kFirstSongs = 12;
 constexpr int kMoreSongs = 15;
 /// the queue is topped up when this few are left to play
 constexpr int kLowWater = 5;
+/// a top-up that added nothing is tried again this long after, twice as
+/// long each time it fails again, up to the most
+constexpr int kRetryFirstMs = 5'000;
+constexpr int kRetryMostMs = 60'000;
+/// a top-up still waiting on spotify this long is given up on: a request on
+/// a connection that died may never be answered, and would hold every
+/// top-up after it
+constexpr int kTopUpStallMs = 45'000;
 /// the share of new songs; the rest are saved ones
 constexpr double kFreshShare = 0.7;
 /// no artist again within this many songs, where that can be helped
@@ -69,8 +77,12 @@ constexpr qint64 kHeardLatelySeconds = 30LL * 24 * 60 * 60;
 constexpr qint64 kSkippedBeforeMs = 30'000;
 /// a song heard this much of was heard out
 constexpr double kHeardOutShare = 0.85;
-/// of the new songs heard out lately, the latest this many are made radios of
-constexpr qsizetype kFinishedSeedsDrawn = 20;
+/// new songs are chosen from this many of the latest radios
+constexpr qsizetype kRadiosKept = 6;
+/// with fewer songs saved than this, spotify's mixes are seeds too
+constexpr qsizetype kFewSaved = 20;
+/// an artist with this many songs saved is not left out over one of them
+constexpr int kLovedArtistSongs = 3;
 /// an artist skipped sits out this many songs
 constexpr int kRestingSongs = 25;
 /// how close to the mood a song has to be, and how much further each
@@ -126,6 +138,18 @@ StationStore::StationStore(SpotifySession *session, Settings *settings, LibraryS
     m_livelinessSave.setSingleShot(true);
     m_livelinessSave.setInterval(2'000);
     connect(&m_livelinessSave, &QTimer::timeout, this, &StationStore::saveLiveliness);
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, &StationStore::topUpIfLow);
+    m_stall.setSingleShot(true);
+    m_stall.setInterval(kTopUpStallMs);
+    connect(&m_stall, &QTimer::timeout, this, [this] {
+        if (!m_work.isRunning()) {
+            return;
+        }
+        qCWarning(lcFlow) << "gave up waiting on spotify for more songs";
+        m_work.cancel();
+        topUpFailed();
+    });
     loadLiveliness();
     loadTaste();
 
@@ -147,6 +171,7 @@ StationStore::~StationStore()
 {
     m_work.cancel();
     m_learning.cancel();
+    *m_gone = true;
     if (m_livelinessSave.isActive()) {
         saveLiveliness();
     }
@@ -243,6 +268,7 @@ QCoro::Task<> StationStore::runStart(CancelToken token)
             m_errors->show(tr("Couldn't find anything to play in the flow. Try again in a moment."));
         } else {
             qCInfo(lcFlow) << "starting with" << songs.size() << "songs," << m_pool.size() << "more to choose from";
+            m_failures = 0;
             m_player->playContext(QLatin1StringView(kContext), songs);
             detach(runLearnSaved(m_learning.renew()));
         }
@@ -262,7 +288,13 @@ QCoro::Task<> StationStore::runStart(CancelToken token)
 
 QCoro::Task<> StationStore::runTopUp(CancelToken token)
 {
+    bool added = false;
     try {
+        // the session the radios are asked of plays nothing while soloist
+        // does, and can die unnoticed in an hour of it. after a top-up that
+        // failed it is made anew, whatever it says of itself
+        co_await m_session->ensureFreshPlaybackConnection(m_failures > 0);
+        throwIfCancelled(token);
         // after a restart the queue is the flow's, but what it played is not known here
         if (m_queued.isEmpty()) {
             for (const Song &song : m_player->activeQueue()) {
@@ -281,6 +313,7 @@ QCoro::Task<> StationStore::runTopUp(CancelToken token)
         throwIfCancelled(token);
         if (!songs.isEmpty() && m_player->extendContext(QLatin1StringView(kContext), songs)) {
             qCInfo(lcFlow) << "added" << songs.size() << "songs," << m_pool.size() << "more to choose from";
+            added = true;
         }
     } catch (const Cancelled &) {
         co_return;
@@ -288,6 +321,27 @@ QCoro::Task<> StationStore::runTopUp(CancelToken token)
         qCWarning(lcFlow) << "could not add songs:" << error.message();
     }
     m_work.finish(token);
+    m_stall.stop();
+    if (!added) {
+        topUpFailed();
+        co_return;
+    }
+    m_failures = 0;
+    // a queue still low after it, songs played meanwhile, gets more
+    topUpIfLow();
+}
+
+void StationStore::topUpFailed()
+{
+    ++m_failures;
+    if (!isActive()) {
+        return;
+    }
+    // not left until the next song: the queue may run out before it, and
+    // the flow ends with it
+    const int delay = std::min(kRetryMostMs, kRetryFirstMs << std::min(m_failures - 1, 4));
+    qCInfo(lcFlow) << "found no more songs, trying again in" << delay / 1000 << "s";
+    m_retry.start(delay);
 }
 
 QCoro::Task<QList<Song>> StationStore::nextSongs(int count, QStringList recentArtists, CancelToken token)
@@ -303,6 +357,13 @@ QCoro::Task<QList<Song>> StationStore::nextSongs(int count, QStringList recentAr
     const auto fits = [&](const station::Candidate &candidate) {
         return !resting(candidate.song) && suits(m_mood, rankOf(candidate.song), slack);
     };
+
+    // new radios with every batch, for the flow not to live off the first few
+    if (!m_usedSeeds.isEmpty()) {
+        co_await growPool(token);
+        throwIfCancelled(token);
+        dropOldRadios();
+    }
 
     // enough new songs to choose from, asking spotify for more while there
     // are too few, and being less particular about the mood each time
@@ -373,6 +434,7 @@ QCoro::Task<bool> StationStore::growPool(CancelToken token)
     for (const QString &seed : seeds) {
         throwIfCancelled(token);
         m_usedSeeds.insert(seed);
+        m_seedOrder.append(seed);
         try {
             QString list = seed;
             if (seed.startsWith(QLatin1StringView("spotify:track:"))) {
@@ -472,6 +534,12 @@ QCoro::Task<> StationStore::runLearnSaved(CancelToken token)
     m_learning.finish(token);
 }
 
+void StationStore::dropOldRadios()
+{
+    const QStringList latest = m_seedOrder.mid(std::max<qsizetype>(0, m_seedOrder.size() - kRadiosKept));
+    m_pool.removeIf([&](const station::Candidate &candidate) { return !latest.contains(candidate.seed); });
+}
+
 QStringList StationStore::nextSeeds(int count)
 {
     QStringList seeds;
@@ -486,8 +554,11 @@ QStringList StationStore::nextSeeds(int count)
         take(m_savedSeeds.takeFirst());
     }
 
-    // one of spotify's mixes for the account, every other time
-    if (seeds.size() < count && m_usedSeeds.size() % 2 == 0) {
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    QList<Song> saved = m_library->savedSongList();
+
+    // too little saved to go by: one of spotify's mixes for the account, every other time
+    if (saved.size() < kFewSaved && seeds.size() < count && m_usedSeeds.size() % 2 == 0) {
         QStringList mixes;
         for (const QVariant &section : m_browse->homeSections()) {
             for (const QVariant &value : section.toMap().value(QStringLiteral("items")).toList()) {
@@ -504,23 +575,12 @@ QStringList StationStore::nextSeeds(int count)
         }
     }
 
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-
-    // a new song heard out lately, now and then: one the person was happy to
-    // hear all of is a good place to look for more
-    if (seeds.size() < count && m_random->bounded(2) == 0) {
-        QStringList finished = m_taste.finishedLately(now).mid(0, kFinishedSeedsDrawn);
-        finished.removeIf([&](const QString &uri) { return m_usedSeeds.contains(uri) || m_taste.isDisliked(uri); });
-        if (!finished.isEmpty()) {
-            take(finished.at(m_random->bounded(int(finished.size()))));
-        }
-    }
-
-    // a song heard a lot of late, and any saved one
+    // a saved song heard a lot of late, and any saved one. the history does
+    // not tell what the flow played from what the person chose, saving does
     const QDateTime monthAgo = now.addDays(-30);
     QHash<QString, int> lately;
     for (const PlayRecord &record : m_history->records()) {
-        if (record.startedAt >= monthAgo && record.song.uri.startsWith(QLatin1StringView("spotify:track:"))) {
+        if (record.startedAt >= monthAgo && m_library->isSaved(record.song.uri) && !m_taste.rejects(record.song, now)) {
             ++lately[record.song.uri];
         }
     }
@@ -528,7 +588,7 @@ QStringList StationStore::nextSeeds(int count)
     std::sort(favourites.begin(), favourites.end(),
               [&](const QString &a, const QString &b) { return lately.value(a) > lately.value(b); });
     favourites = favourites.mid(0, 40);
-    favourites.removeIf([&](const QString &uri) { return m_usedSeeds.contains(uri) || m_taste.isDisliked(uri); });
+    favourites.removeIf([&](const QString &uri) { return m_usedSeeds.contains(uri); });
     // a seed as lively as the mood asks, where one is known to be: its
     // radio is mostly songs like it
     const auto suitsMood = [&](const QString &uri) {
@@ -537,7 +597,6 @@ QStringList StationStore::nextSeeds(int count)
     if (m_mood != 0 && std::any_of(favourites.cbegin(), favourites.cend(), suitsMood)) {
         favourites.removeIf([&](const QString &uri) { return !suitsMood(uri); });
     }
-    QList<Song> saved = m_library->savedSongList();
     saved.removeIf([&](const Song &song) { return song.isLocalFile() || !song.isPlayable || m_taste.rejects(song, now); });
     for (int guard = 0; seeds.size() < count && guard < 8; ++guard) {
         const bool fromLately = !favourites.isEmpty() && (saved.isEmpty() || m_random->bounded(2) == 0);
@@ -599,6 +658,9 @@ void StationStore::followPlayer()
         m_wasActive = active;
         if (!active) {
             m_work.cancel();
+            m_retry.stop();
+            m_stall.stop();
+            m_failures = 0;
         }
         emit activeChanged();
     }
@@ -618,6 +680,8 @@ void StationStore::topUpIfLow()
     if (!isActive() || m_starting || m_work.isRunning() || m_player->upNextSongs().size() > kLowWater) {
         return;
     }
+    m_retry.stop();
+    m_stall.start();
     detach(runTopUp(m_work.renew()));
 }
 
@@ -632,7 +696,7 @@ void StationStore::judge(const Song &song, qint64 heardMs)
     }
     const QDateTime now = QDateTime::currentDateTimeUtc();
     if (song.durationMs > 0 && heardMs >= song.durationMs * kHeardOutShare) {
-        m_taste.noteFinished(song, !m_library->isSaved(song.uri), now);
+        m_taste.noteFinished(song, now);
         saveTaste();
         return;
     }
@@ -686,6 +750,106 @@ void StationStore::dislike(const Song &song)
     }
 }
 
+QString StationStore::banish(const Song &song)
+{
+    if (song.uri.isEmpty() || song.isLocalFile()) {
+        return {};
+    }
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QString artist = station::leadArtist(song);
+    const bool artistOut = savedByArtist().value(artist) < kLovedArtistSongs;
+    if (artistOut) {
+        m_taste.banish(song, now);
+    } else {
+        m_taste.dislike(song, now);
+    }
+    saveTaste();
+    ++m_tasteRevision;
+    emit tasteChanged();
+
+    m_restingArtists.insert(artist, kRestingSongs);
+    const QString seed = m_seedOf.value(song.uri);
+    const auto unwanted = [&](const Song &other, const QString &from) {
+        return (!seed.isEmpty() && from == seed) || station::leadArtist(other) == artist || m_taste.rejects(other, now);
+    };
+    m_pool.removeIf([&](const station::Candidate &candidate) { return unwanted(candidate.song, candidate.seed); });
+    if (isActive()) {
+        dropQueued([&](const Song &other) { return unwanted(other, m_seedOf.value(other.uri)); });
+        if (m_player->hasSong() && m_player->currentSong().uri == song.uri && m_player->canSkipForward()) {
+            m_player->skipForward();
+        }
+    }
+    detach(runTellAgainstLike(song, m_gone));
+    if (!artistOut) {
+        return {};
+    }
+    return song.artistItems.isEmpty() ? song.artists : song.artistItems.constFirst().name;
+}
+
+QCoro::Task<> StationStore::runTellAgainstLike(Song song, CancelToken token)
+{
+    PlaybackCore *core = m_session->core();
+    if (!core) {
+        co_return;
+    }
+    try {
+        const QString radio = co_await core->trackRadioJson(song.uri);
+        throwIfCancelled(token);
+        const QString list = QJsonDocument::fromJson(radio.toUtf8()).object().value(QStringLiteral("uri")).toString();
+        if (list.isEmpty()) {
+            co_return;
+        }
+        const QList<Song> alike = songsFromItems(co_await core->playlistJson(list));
+        throwIfCancelled(token);
+
+        // each artist once, however many of their songs are there, and none
+        // the person has songs of: those they chose themselves
+        const QHash<QString, int> loved = savedByArtist();
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        QSet<QString> artists;
+        for (const Song &other : alike) {
+            const QString artist = station::leadArtist(other);
+            if (!artist.isEmpty() && !loved.contains(artist) && !artists.contains(artist)) {
+                artists.insert(artist);
+                m_taste.noteLikeUnwanted(other, now);
+            }
+        }
+        saveTaste();
+        const auto unwanted = [&](const Song &other) { return artists.contains(station::leadArtist(other)); };
+        m_pool.removeIf([&](const station::Candidate &candidate) { return unwanted(candidate.song); });
+        dropQueued(unwanted);
+        qCDebug(lcFlow) << "banished" << song.name << "- less of" << artists.size() << "artists like it";
+    } catch (const Cancelled &) {
+        co_return;
+    } catch (const SpotifyError &error) {
+        qCWarning(lcFlow) << "could not tell what is like" << song.name << ":" << error.message();
+    }
+}
+
+void StationStore::dropQueued(const std::function<bool(const Song &)> &unwanted)
+{
+    const QList<Song> upcoming = isActive() ? m_player->upNextSongs() : QList<Song> {};
+    if (std::none_of(upcoming.cbegin(), upcoming.cend(), unwanted)) {
+        return;
+    }
+    QList<Song> kept = upcoming;
+    kept.removeIf(unwanted);
+    // something has to play until more is found
+    if (kept.isEmpty()) {
+        kept.append(upcoming.constFirst());
+    }
+    m_player->replaceUpcoming(QLatin1StringView(kContext), kept);
+}
+
+QHash<QString, int> StationStore::savedByArtist() const
+{
+    QHash<QString, int> counts;
+    for (const Song &song : m_library->savedSongList()) {
+        ++counts[station::leadArtist(song)];
+    }
+    return counts;
+}
+
 void StationStore::undislike(const Song &song)
 {
     if (!m_taste.isDisliked(song.uri)) {
@@ -714,6 +878,7 @@ void StationStore::resetRun()
     m_seedOf.clear();
     m_queued.clear();
     m_usedSeeds.clear();
+    m_seedOrder.clear();
     m_savedSeeds.clear();
     m_restingArtists.clear();
 }

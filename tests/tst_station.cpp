@@ -216,7 +216,7 @@ private slots:
         mixed.noteSkip(first, now);
         mixed.noteSkip(makeSong(QStringLiteral("m2"), QStringLiteral("Mixed")), now);
         const double before = mixed.welcome(makeSong(QStringLiteral("m3"), QStringLiteral("Mixed")), now);
-        mixed.noteFinished(makeSong(QStringLiteral("m4"), QStringLiteral("Mixed")), true, now);
+        mixed.noteFinished(makeSong(QStringLiteral("m4"), QStringLiteral("Mixed")), now);
         QVERIFY(mixed.welcome(makeSong(QStringLiteral("m3"), QStringLiteral("Mixed")), now) > before);
     }
 
@@ -225,14 +225,24 @@ private slots:
         const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
         const Song song = makeSong(QStringLiteral("down"), QStringLiteral("A"));
         station::Taste taste;
-        taste.noteFinished(song, true, now);
-        QCOMPARE(taste.finishedLately(now), QStringList {song.uri});
         taste.dislike(song, now);
         QVERIFY(taste.rejects(song, now.addYears(2)));
-        QVERIFY(taste.finishedLately(now).isEmpty());
         QCOMPARE(taste.welcome(song, now), 0.0);
         taste.undislike(song);
         QVERIFY(!taste.rejects(song, now));
+    }
+
+    void anArtistBanishedStaysOutUntilTheSongIsAllowedAgain()
+    {
+        const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
+        const Song song = makeSong(QStringLiteral("out"), QStringLiteral("A"));
+        const Song another = makeSong(QStringLiteral("another"), QStringLiteral("A"));
+        station::Taste taste;
+        taste.banish(song, now);
+        QVERIFY(taste.rejects(another, now.addYears(2)));
+        QVERIFY(!taste.rejects(makeSong(QStringLiteral("other"), QStringLiteral("B")), now));
+        taste.undislike(song);
+        QVERIFY(!taste.rejects(another, now));
     }
 
     void tasteIsKeptAsItWas()
@@ -240,17 +250,17 @@ private slots:
         const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
         const Song skipped = makeSong(QStringLiteral("skipped"), QStringLiteral("A"));
         const Song down = makeSong(QStringLiteral("down"), QStringLiteral("B"));
-        const Song heard = makeSong(QStringLiteral("heard"), QStringLiteral("C"));
+        const Song out = makeSong(QStringLiteral("out"), QStringLiteral("C"));
         station::Taste taste;
         taste.noteSkip(skipped, now);
         taste.dislike(down, now);
-        taste.noteFinished(heard, true, now);
+        taste.banish(out, now);
 
         const station::Taste kept = station::Taste::fromJson(taste.toJson(now.addDays(3)));
         const QDateTime later = now.addDays(10);
         QVERIFY(qAbs(kept.skips(skipped.uri, later) - taste.skips(skipped.uri, later)) < 0.01);
         QVERIFY(kept.isDisliked(down.uri));
-        QCOMPARE(kept.finishedLately(later), QStringList {heard.uri});
+        QVERIFY(kept.rejects(makeSong(QStringLiteral("c2"), QStringLiteral("C")), later));
         QVERIFY(qAbs(kept.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), later)
                      - taste.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), later)) < 0.01);
     }

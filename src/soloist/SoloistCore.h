@@ -268,7 +268,9 @@ private:
     /// clock to buffer what follows, about 0.8s before; 0 until then
     qint64 m_endAtMs = 0;
     bool m_gated = false;
-    qint64 m_gatedAtMs = 0;
+    /// when the song swiftify asked for last ended, 0 once swiftify plays
+    /// another: what soloist starts soon after is its autoplay
+    qint64 m_endedAtMs = 0;
     /// something else started what plays, and soloist goes on by its queue
     bool m_remote = false;
     /// swiftify's own plays still waiting for their song to start: soloist's

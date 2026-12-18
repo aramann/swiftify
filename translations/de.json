@@ -719,8 +719,9 @@
   "Couldn't find anything to play in the flow. Try again in a moment.": "Für den Flow wurde nichts gefunden. Versuch es gleich noch einmal.",
   "Couldn't start the flow: %1": "Der Flow konnte nicht starten: %1",
   "Up Next in the Flow": "Als Nächstes im Flow",
-  "Not for Me": "Gefällt mir nicht",
-  "Won't play in the Flow again": "Wird im Flow nicht mehr gespielt",
+  "Nothing Like This": "Nichts dergleichen",
+  "No more %1 in the Flow, and less like it": "%1 läuft nicht mehr im Flow, und Ähnliches seltener",
+  "This song is out of the Flow, and there will be less like it": "Dieser Song läuft nicht mehr im Flow, und Ähnliches seltener",
   "Allow in the Flow Again": "Wieder im Flow erlauben",
   "Keep out of the Flow": "Aus dem Flow heraushalten"
 }

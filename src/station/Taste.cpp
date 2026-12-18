@@ -20,8 +20,6 @@
 
 #include "station/StationMix.h"
 
-#include <QJsonArray>
-
 #include <algorithm>
 #include <cmath>
 
@@ -41,9 +39,8 @@ constexpr double kDislikeWeight = 2;
 constexpr double kFinishMakesUp = 0.5;
 /// however skipped, an artist keeps this much of a chance
 constexpr double kLeastWelcome = 0.2;
-/// new songs heard out are made radios of for this long, and this many at most
-constexpr qint64 kFinishedKeptDays = 60;
-constexpr qsizetype kFinishedKept = 100;
+/// an artist in the radio of a song turned down counts as skipped this many times
+constexpr double kLikeUnwantedWeight = 2;
 
 QString stamp(const QDateTime &time)
 {
@@ -78,14 +75,9 @@ void Taste::noteSkip(const Song &song, const QDateTime &now)
     m_artistSkips[leadArtist(song)].add(1, now);
 }
 
-void Taste::noteFinished(const Song &song, bool isNew, const QDateTime &now)
+void Taste::noteFinished(const Song &song, const QDateTime &now)
 {
     m_artistFinishes[leadArtist(song)].add(1, now);
-    if (isNew) {
-        m_finished.removeIf([&](const auto &entry) { return entry.first == song.uri; });
-        m_finished.prepend({song.uri, now});
-        m_finished = m_finished.mid(0, kFinishedKept);
-    }
 }
 
 void Taste::dislike(const Song &song, const QDateTime &now)
@@ -95,13 +87,26 @@ void Taste::dislike(const Song &song, const QDateTime &now)
     }
     m_disliked.insert(song.uri, now);
     m_artistSkips[leadArtist(song)].add(kDislikeWeight, now);
-    m_finished.removeIf([&](const auto &entry) { return entry.first == song.uri; });
+}
+
+void Taste::banish(const Song &song, const QDateTime &now)
+{
+    dislike(song, now);
+    if (const QString artist = leadArtist(song); !artist.isEmpty()) {
+        m_banished.insert(artist, song.uri);
+    }
+}
+
+void Taste::noteLikeUnwanted(const Song &song, const QDateTime &now)
+{
+    m_artistSkips[leadArtist(song)].add(kLikeUnwantedWeight, now);
 }
 
 void Taste::undislike(const Song &song)
 {
     m_disliked.remove(song.uri);
     m_songSkips.remove(song.uri);
+    m_banished.removeIf([&](const auto &entry) { return entry.value() == song.uri; });
 }
 
 double Taste::skips(const QString &uri, const QDateTime &now) const
@@ -112,7 +117,7 @@ double Taste::skips(const QString &uri, const QDateTime &now) const
 
 bool Taste::rejects(const Song &song, const QDateTime &now) const
 {
-    return isDisliked(song.uri) || skips(song.uri, now) >= kRejectedAtSkips;
+    return isDisliked(song.uri) || m_banished.contains(leadArtist(song)) || skips(song.uri, now) >= kRejectedAtSkips;
 }
 
 double Taste::welcome(const Song &song, const QDateTime &now) const
@@ -127,17 +132,6 @@ double Taste::welcome(const Song &song, const QDateTime &now) const
         - kFinishMakesUp * (finished == m_artistFinishes.cend() ? 0 : finished->now(now));
     const double ofArtist = std::max(kLeastWelcome, 1.0 / (1.0 + std::max(0.0, against) / 2.0));
     return ofArtist / (1.0 + skips(song.uri, now));
-}
-
-QStringList Taste::finishedLately(const QDateTime &now) const
-{
-    QStringList uris;
-    for (const auto &[uri, at] : m_finished) {
-        if (at.daysTo(now) <= kFinishedKeptDays) {
-            uris.append(uri);
-        }
-    }
-    return uris;
 }
 
 QJsonObject Taste::toJson(const QDateTime &now) const
@@ -157,17 +151,16 @@ QJsonObject Taste::toJson(const QDateTime &now) const
     for (auto it = m_disliked.cbegin(); it != m_disliked.cend(); ++it) {
         disliked.insert(it.key(), stamp(it.value()));
     }
-    QJsonArray finished;
-    for (const QString &uri : finishedLately(now)) {
-        const auto entry = std::find_if(m_finished.cbegin(), m_finished.cend(), [&](const auto &e) { return e.first == uri; });
-        finished.append(QJsonObject {{QStringLiteral("uri"), uri}, {QStringLiteral("at"), stamp(entry->second)}});
+    QJsonObject banished;
+    for (auto it = m_banished.cbegin(); it != m_banished.cend(); ++it) {
+        banished.insert(it.key(), it.value());
     }
     return {
         {QStringLiteral("songSkips"), fadings(m_songSkips)},
         {QStringLiteral("artistSkips"), fadings(m_artistSkips)},
         {QStringLiteral("artistFinishes"), fadings(m_artistFinishes)},
         {QStringLiteral("disliked"), disliked},
-        {QStringLiteral("finished"), finished},
+        {QStringLiteral("banished"), banished},
     };
 }
 
@@ -190,9 +183,9 @@ Taste Taste::fromJson(const QJsonObject &json)
     for (auto it = disliked.constBegin(); it != disliked.constEnd(); ++it) {
         taste.m_disliked.insert(it.key(), parseStamp(it.value()));
     }
-    for (const QJsonValue &value : json.value(QStringLiteral("finished")).toArray()) {
-        const QJsonObject entry = value.toObject();
-        taste.m_finished.append({entry.value(QStringLiteral("uri")).toString(), parseStamp(entry.value(QStringLiteral("at")))});
+    const QJsonObject banished = json.value(QStringLiteral("banished")).toObject();
+    for (auto it = banished.constBegin(); it != banished.constEnd(); ++it) {
+        taste.m_banished.insert(it.key(), it.value().toString());
     }
     return taste;
 }
