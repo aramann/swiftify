@@ -117,6 +117,45 @@ private slots:
         }
     }
 
+    void aRadioAskedForMoreOfGivesHalfTheBatchAndThenItsTurns()
+    {
+        QList<Candidate> pool;
+        for (int seed = 0; seed < 4; ++seed) {
+            for (int index = 0; index < 10; ++index) {
+                pool.append({makeSong(QStringLiteral("r%1n%2").arg(seed).arg(index), QStringLiteral("a")),
+                             QStringLiteral("seed%1").arg(seed)});
+            }
+        }
+        QRandomGenerator random(3);
+
+        const QList<Candidate> taken = takeFresh(pool, 8, random, {QStringLiteral("seed2")}, 0.5);
+
+        QCOMPARE(taken.size(), 8);
+        QCOMPARE(pool.size(), 32);
+        QHash<QString, int> bySeed;
+        for (const Candidate &candidate : taken) {
+            ++bySeed[candidate.seed];
+        }
+        // four of its own, and one of the four the radios share in turn
+        QCOMPARE(bySeed.value(QStringLiteral("seed2")), 5);
+        QCOMPARE(bySeed.size(), 4);
+    }
+
+    void aRadioAskedForMoreOfWithLittleLeftGivesWhatItHas()
+    {
+        QList<Candidate> pool {{makeSong(QStringLiteral("liked"), QStringLiteral("a")), QStringLiteral("wanted")}};
+        for (int index = 0; index < 10; ++index) {
+            pool.append({makeSong(QStringLiteral("n%1").arg(index), QStringLiteral("a")), QStringLiteral("other")});
+        }
+        QRandomGenerator random(3);
+
+        const QList<Candidate> taken = takeFresh(pool, 6, random, {QStringLiteral("wanted"), QStringLiteral("gone")}, 0.5);
+
+        QCOMPARE(taken.size(), 6);
+        QCOMPARE(taken.constFirst().seed, QStringLiteral("wanted"));
+        QCOMPARE(std::count_if(taken.cbegin(), taken.cend(), [](const Candidate &c) { return c.seed == QLatin1StringView("wanted"); }), 1);
+    }
+
     void familiarSongsAreSpreadThroughTheRun()
     {
         QList<Song> fresh;
@@ -184,37 +223,43 @@ private slots:
         QCOMPARE(StationStore::liveliness(5, 5, 500, -3), 1.0);
     }
 
-    void aSongSkippedTwiceIsLeftOutAndForgivenInTime()
+    void aSongNotWantedNowSitsOutAWhileAndItsArtistComesALittleLessOften()
     {
         const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
-        const Song song = makeSong(QStringLiteral("skipped"), QStringLiteral("A"));
+        const Song song = makeSong(QStringLiteral("later"), QStringLiteral("A"));
         station::Taste taste;
-        taste.noteSkip(song, now);
-        QVERIFY(!taste.rejects(song, now));
-        QVERIFY(taste.welcome(song, now) < 0.6);
-        taste.noteSkip(song, now.addDays(1));
-        QVERIFY(taste.rejects(song, now.addDays(1)));
-        // two months on, it is half forgotten and may come again
-        QVERIFY(!taste.rejects(song, now.addDays(61)));
+        taste.snooze(song, now);
+        QVERIFY(taste.rejects(song, now.addDays(13)));
+        QVERIFY(!taste.rejects(song, now.addDays(15)));
+        QVERIFY(!taste.isDisliked(song.uri));
+        // its artist a little less welcome, far less so than for a song turned down
+        const Song another = makeSong(QStringLiteral("another"), QStringLiteral("A"));
+        const double welcome = taste.welcome(another, now);
+        QVERIFY(welcome < 1.0);
+        QVERIFY(welcome >= 0.75);
+        station::Taste down;
+        down.dislike(song, now);
+        QVERIFY(down.welcome(another, now) < welcome);
+        // and a song of theirs heard out makes up for it
+        taste.noteFinished(another, now);
+        QCOMPARE(taste.welcome(another, now), 1.0);
     }
 
-    void anArtistSkippedALotComesLessOftenButNeverNever()
+    void anArtistTurnedDownALotComesLessOftenButNeverNever()
     {
         const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
         station::Taste taste;
         for (int index = 0; index < 20; ++index) {
-            taste.noteSkip(makeSong(QStringLiteral("s%1").arg(index), QStringLiteral("Skipped")), now);
+            taste.dislike(makeSong(QStringLiteral("s%1").arg(index), QStringLiteral("Down")), now);
         }
-        const Song another = makeSong(QStringLiteral("another"), QStringLiteral("Skipped"));
+        const Song another = makeSong(QStringLiteral("another"), QStringLiteral("Down"));
         QVERIFY(!taste.rejects(another, now));
         QCOMPARE(taste.welcome(another, now), 0.2);
         QCOMPARE(taste.welcome(makeSong(QStringLiteral("other"), QStringLiteral("Other")), now), 1.0);
 
         // heard out, the artist is forgiven some of it
         station::Taste mixed;
-        const Song first = makeSong(QStringLiteral("m1"), QStringLiteral("Mixed"));
-        mixed.noteSkip(first, now);
-        mixed.noteSkip(makeSong(QStringLiteral("m2"), QStringLiteral("Mixed")), now);
+        mixed.dislike(makeSong(QStringLiteral("m1"), QStringLiteral("Mixed")), now);
         const double before = mixed.welcome(makeSong(QStringLiteral("m3"), QStringLiteral("Mixed")), now);
         mixed.noteFinished(makeSong(QStringLiteral("m4"), QStringLiteral("Mixed")), now);
         QVERIFY(mixed.welcome(makeSong(QStringLiteral("m3"), QStringLiteral("Mixed")), now) > before);
@@ -248,21 +293,22 @@ private slots:
     void tasteIsKeptAsItWas()
     {
         const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-15T12:00:00Z"), Qt::ISODate);
-        const Song skipped = makeSong(QStringLiteral("skipped"), QStringLiteral("A"));
+        const Song later = makeSong(QStringLiteral("later"), QStringLiteral("A"));
         const Song down = makeSong(QStringLiteral("down"), QStringLiteral("B"));
         const Song out = makeSong(QStringLiteral("out"), QStringLiteral("C"));
         station::Taste taste;
-        taste.noteSkip(skipped, now);
+        taste.snooze(later, now);
         taste.dislike(down, now);
         taste.banish(out, now);
 
         const station::Taste kept = station::Taste::fromJson(taste.toJson(now.addDays(3)));
-        const QDateTime later = now.addDays(10);
-        QVERIFY(qAbs(kept.skips(skipped.uri, later) - taste.skips(skipped.uri, later)) < 0.01);
+        const QDateTime then = now.addDays(10);
+        QVERIFY(kept.isSnoozed(later.uri, then));
+        QVERIFY(!kept.isSnoozed(later.uri, now.addDays(15)));
         QVERIFY(kept.isDisliked(down.uri));
-        QVERIFY(kept.rejects(makeSong(QStringLiteral("c2"), QStringLiteral("C")), later));
-        QVERIFY(qAbs(kept.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), later)
-                     - taste.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), later)) < 0.01);
+        QVERIFY(kept.rejects(makeSong(QStringLiteral("c2"), QStringLiteral("C")), then));
+        QVERIFY(qAbs(kept.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), then)
+                     - taste.welcome(makeSong(QStringLiteral("b2"), QStringLiteral("B")), then)) < 0.01);
     }
 
     void savedSongsSkippedOrTurnedDownAreDrawnLessOrNot()

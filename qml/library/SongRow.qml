@@ -33,6 +33,8 @@ T.AbstractButton {
     property bool showsNumber: true
     property bool fromSearch: false
     property bool allowsPlaylistRemoval: false
+    /// shown in place of the song's time, when given: when it was played
+    property string trailingText
 
     readonly property bool isCurrent: Player.hasSong && Player.currentSong.instanceId === song.instanceId
     readonly property bool expanded: hovered || isCurrent
@@ -241,10 +243,10 @@ T.AbstractButton {
             id: duration
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: root.song.durationMs > 0 ? 42 : 0
+            width: root.trailingText.length > 0 ? Math.max(42, implicitWidth) : root.song.durationMs > 0 ? 42 : 0
             horizontalAlignment: Text.AlignRight
-            visible: root.song.durationMs > 0
-            text: Format.playbackTime(root.song.durationMs)
+            visible: width > 0
+            text: root.trailingText.length > 0 ? root.trailingText : Format.playbackTime(root.song.durationMs)
             tabularNumbers: true
             font.pixelSize: Appearance.fontSize.smaller
             color: Appearance.colors.onSurfaceVariant
@@ -254,7 +256,7 @@ T.AbstractButton {
         Row {
             id: actions
             anchors.right: parent.right
-            anchors.rightMargin: root.song.durationMs > 0 ? 54 : 0
+            anchors.rightMargin: duration.width > 0 ? duration.width + 12 : 0
             anchors.verticalCenter: parent.verticalCenter
             layoutDirection: Qt.RightToLeft
             spacing: 2

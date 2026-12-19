@@ -125,6 +125,13 @@ Platform.MenuBar {
             checked: Library.page === Library.Page.Stats
             onTriggered: Library.showStats()
         }
+        Platform.MenuItem {
+            text: qsTr("Recently Played")
+            shortcut: "Ctrl+7"
+            checkable: true
+            checked: Library.page === Library.Page.Recent
+            onTriggered: Library.showRecent()
+        }
         Platform.MenuSeparator {}
         Platform.MenuItem {
             text: qsTr("Back")

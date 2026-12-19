@@ -40,6 +40,9 @@ ListView {
     property string emptyDescription
     property bool allowsPlaylistRemoval: false
     property bool reorderable: false
+    /// what a row shows in place of its song's time, from its index; none
+    /// leaves the time
+    property var trailingTextFor: null
 
     readonly property real margin: Appearance.sizes.pageMargin
 
@@ -111,6 +114,7 @@ ListView {
         width: root.width - 2 * root.margin
         songs: root.songs
         allowsPlaylistRemoval: root.allowsPlaylistRemoval
+        trailingText: root.trailingTextFor ? root.trailingTextFor(row.index) : ""
 
         // reordering: drag a row with the mouse; a line shows where it will
         // land. touch drags go straight to the list to scroll the playlist.

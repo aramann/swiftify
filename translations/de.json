@@ -722,6 +722,18 @@
   "Nothing Like This": "Nichts dergleichen",
   "No more %1 in the Flow, and less like it": "%1 läuft nicht mehr im Flow, und Ähnliches seltener",
   "This song is out of the Flow, and there will be less like it": "Dieser Song läuft nicht mehr im Flow, und Ähnliches seltener",
+  "Not Now": "Nicht jetzt",
+  "Not in the Flow for a couple of weeks": "Ein paar Wochen nicht im Flow",
+  "More Like This Now": "Jetzt mehr davon",
+  "Enough Like This": "Genug davon",
+  "More like this in the Flow for now": "Im Flow läuft vorerst mehr Ähnliches",
+  "The Flow is back to its usual mix": "Der Flow mischt wieder wie gewohnt",
   "Allow in the Flow Again": "Wieder im Flow erlauben",
-  "Keep out of the Flow": "Aus dem Flow heraushalten"
+  "Keep out of the Flow": "Aus dem Flow heraushalten",
+  "Just now": "Gerade eben",
+  "%1 min ago": "vor %1 Min.",
+  "Yesterday, %1": "Gestern, %1",
+  "Nothing Played Yet": "Noch nichts gespielt",
+  "A song shows up here once you have listened to it for 30 seconds.": "Ein Song erscheint hier, sobald du ihn 30 Sekunden lang gehört hast.",
+  "Keeping a listening history is turned off in Settings.": "Der Hörverlauf ist in den Einstellungen ausgeschaltet."
 }

@@ -73,17 +73,18 @@ constexpr int kArtistSpacing = 4;
 constexpr int kPerArtistPerRadio = 3;
 /// a new song heard here this recently is not new
 constexpr qint64 kHeardLatelySeconds = 30LL * 24 * 60 * 60;
-/// a song left before this much of it (and before most of it) was skipped
-constexpr qint64 kSkippedBeforeMs = 30'000;
 /// a song heard this much of was heard out
 constexpr double kHeardOutShare = 0.85;
 /// new songs are chosen from this many of the latest radios
 constexpr qsizetype kRadiosKept = 6;
+/// the radios of songs the person wants more like give this share of the
+/// new songs, before taking their turns with the others for the rest
+constexpr double kWantedMoreShare = 0.5;
 /// with fewer songs saved than this, spotify's mixes are seeds too
 constexpr qsizetype kFewSaved = 20;
 /// an artist with this many songs saved is not left out over one of them
 constexpr int kLovedArtistSongs = 3;
-/// an artist skipped sits out this many songs
+/// an artist turned down sits out this many songs
 constexpr int kRestingSongs = 25;
 /// how close to the mood a song has to be, and how much further each
 /// time there are too few
@@ -211,8 +212,12 @@ void StationStore::setMood(double mood)
     if (!isActive() || m_starting) {
         return;
     }
-    // what is queued was chosen for the old mood: all but the next song goes
-    // back to choose from, and the queue fills again for this one
+    // what is queued was chosen for the old mood
+    chooseAgain();
+}
+
+void StationStore::chooseAgain()
+{
     m_work.cancel();
     for (const Song &song : m_player->trimContext(QLatin1StringView(kContext), 1)) {
         m_queued.remove(song.uri);
@@ -382,7 +387,8 @@ QCoro::Task<QList<Song>> StationStore::nextSongs(int count, QStringList recentAr
     for (const station::Candidate &candidate : std::as_const(m_pool)) {
         (fits(candidate) ? fitting : rest).append(candidate);
     }
-    const QList<station::Candidate> fresh = station::takeFresh(fitting, freshWanted, *m_random);
+    const QList<station::Candidate> fresh =
+        station::takeFresh(fitting, freshWanted, *m_random, m_wantedMore, kWantedMoreShare);
     m_pool = rest + fitting;
 
     // saved songs, the forgotten ones most, as lively as the mood asks
@@ -537,7 +543,10 @@ QCoro::Task<> StationStore::runLearnSaved(CancelToken token)
 void StationStore::dropOldRadios()
 {
     const QStringList latest = m_seedOrder.mid(std::max<qsizetype>(0, m_seedOrder.size() - kRadiosKept));
-    m_pool.removeIf([&](const station::Candidate &candidate) { return !latest.contains(candidate.seed); });
+    // not the radios the person asked for more of: those last the run
+    m_pool.removeIf([&](const station::Candidate &candidate) {
+        return !latest.contains(candidate.seed) && !m_wantedMore.contains(candidate.seed);
+    });
 }
 
 QStringList StationStore::nextSeeds(int count)
@@ -549,7 +558,7 @@ QStringList StationStore::nextSeeds(int count)
         }
     };
 
-    // songs saved along the way say the most
+    // songs asked for more of and songs saved along the way say the most
     while (!m_savedSeeds.isEmpty() && seeds.size() < count) {
         take(m_savedSeeds.takeFirst());
     }
@@ -690,23 +699,15 @@ void StationStore::judge(const Song &song, qint64 heardMs)
     for (auto it = m_restingArtists.begin(); it != m_restingArtists.end();) {
         it = --it.value() <= 0 ? m_restingArtists.erase(it) : std::next(it);
     }
-    // a song turned down has been told against already
+    // a song skipped says nothing: not wanting it now is not disliking it,
+    // and that is what the buttons are for. one heard out is liked
     if (!m_queued.contains(song.uri) || m_taste.isDisliked(song.uri)) {
         return;
     }
-    const QDateTime now = QDateTime::currentDateTimeUtc();
     if (song.durationMs > 0 && heardMs >= song.durationMs * kHeardOutShare) {
-        m_taste.noteFinished(song, now);
+        m_taste.noteFinished(song, QDateTime::currentDateTimeUtc());
         saveTaste();
-        return;
     }
-    const bool skipped = heardMs < kSkippedBeforeMs && heardMs < song.durationMs / 2;
-    if (!skipped) {
-        return;
-    }
-    m_taste.noteSkip(song, now);
-    saveTaste();
-    tellAgainst(song);
 }
 
 void StationStore::tellAgainst(const Song &song)
@@ -747,6 +748,21 @@ void StationStore::dislike(const Song &song)
         if (m_player->hasSong() && m_player->currentSong().uri == song.uri && m_player->canSkipForward()) {
             m_player->skipForward();
         }
+    }
+}
+
+void StationStore::notNow(const Song &song)
+{
+    if (song.uri.isEmpty() || song.isLocalFile()) {
+        return;
+    }
+    m_taste.snooze(song, QDateTime::currentDateTimeUtc());
+    saveTaste();
+    ++m_tasteRevision;
+    emit tasteChanged();
+    m_pool.removeIf([&](const station::Candidate &candidate) { return candidate.song.uri == song.uri; });
+    if (isActive() && m_player->hasSong() && m_player->currentSong().uri == song.uri && m_player->canSkipForward()) {
+        m_player->skipForward();
     }
 }
 
@@ -861,6 +877,31 @@ void StationStore::undislike(const Song &song)
     emit tasteChanged();
 }
 
+void StationStore::moreLike(const Song &song)
+{
+    if (song.uri.isEmpty() || song.isLocalFile() || !isActive() || m_starting) {
+        return;
+    }
+    if (m_wantedMore.removeAll(song.uri) > 0) {
+        // taken back: what is left of its radio is a radio like any other
+        m_savedSeeds.removeAll(song.uri);
+        ++m_tasteRevision;
+        emit tasteChanged();
+        return;
+    }
+    m_wantedMore.append(song.uri);
+    m_restingArtists.remove(station::leadArtist(song));
+    // its radio is the next one asked for, again if it was before: most of
+    // it may have gone with the old radios since
+    m_usedSeeds.remove(song.uri);
+    m_savedSeeds.removeAll(song.uri);
+    m_savedSeeds.prepend(song.uri);
+    ++m_tasteRevision;
+    emit tasteChanged();
+    qCDebug(lcFlow) << "more like" << song.name << "wanted";
+    chooseAgain();
+}
+
 void StationStore::noteSaved()
 {
     // a new song saved while the flow played it: its radio is next
@@ -880,6 +921,7 @@ void StationStore::resetRun()
     m_usedSeeds.clear();
     m_seedOrder.clear();
     m_savedSeeds.clear();
+    m_wantedMore.clear();
     m_restingArtists.clear();
 }
 

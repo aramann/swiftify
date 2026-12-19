@@ -116,17 +116,14 @@ QList<Song> pickFamiliar(const QList<Song> &saved, const QHash<QString, Listenin
     return picked;
 }
 
-QList<Candidate> takeFresh(QList<Candidate> &pool, int count, QRandomGenerator &random)
-{
-    QStringList seeds;
-    for (const Candidate &candidate : std::as_const(pool)) {
-        if (!seeds.contains(candidate.seed)) {
-            seeds.append(candidate.seed);
-        }
-    }
-    std::shuffle(seeds.begin(), seeds.end(), random);
+namespace {
 
-    QList<Candidate> taken;
+/// takes candidates of `seeds` out of `pool` into `taken`, one of each seed
+/// in turn, until there are `count` taken or the seeds have no more
+void takeInTurn(QList<Candidate> &pool, QStringList seeds, qsizetype count, QRandomGenerator &random,
+                QList<Candidate> &taken)
+{
+    std::shuffle(seeds.begin(), seeds.end(), random);
     while (taken.size() < count && !pool.isEmpty()) {
         bool tookAny = false;
         for (const QString &seed : std::as_const(seeds)) {
@@ -150,6 +147,30 @@ QList<Candidate> takeFresh(QList<Candidate> &pool, int count, QRandomGenerator &
             break;
         }
     }
+}
+
+}
+
+QList<Candidate> takeFresh(QList<Candidate> &pool, int count, QRandomGenerator &random, const QStringList &favoured,
+                           double favouredShare)
+{
+    QStringList seeds;
+    QStringList favouredSeeds;
+    for (const Candidate &candidate : std::as_const(pool)) {
+        if (!seeds.contains(candidate.seed)) {
+            seeds.append(candidate.seed);
+            if (favoured.contains(candidate.seed)) {
+                favouredSeeds.append(candidate.seed);
+            }
+        }
+    }
+
+    QList<Candidate> taken;
+    if (!favouredSeeds.isEmpty() && favouredShare > 0) {
+        takeInTurn(pool, favouredSeeds, std::min<qsizetype>(count, qsizetype(std::ceil(count * favouredShare))), random,
+                   taken);
+    }
+    takeInTurn(pool, seeds, count, random, taken);
     return taken;
 }
 

@@ -53,6 +53,7 @@ Item {
         case Library.Page.LocalFiles: return localFilesPage
         case Library.Page.LocalTracks: return localTracksPage
         case Library.Page.Stats: return statsPage
+        case Library.Page.Recent: return recentPage
         case Library.Page.Category: return categoryPage
         default: return homePage
         }
@@ -227,5 +228,6 @@ Item {
     Component { id: localFilesPage; LocalFilesView {} }
     Component { id: localTracksPage; LocalTracksView {} }
     Component { id: statsPage; StatsView {} }
+    Component { id: recentPage; RecentView {} }
     Component { id: categoryPage; CategoryView {} }
 }

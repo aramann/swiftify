@@ -377,6 +377,35 @@ private slots:
         QVERIFY(months.size() >= 12);
     }
 
+    void playedListsEveryPlayTheLatestFirst()
+    {
+        QTemporaryDir directory;
+        Settings settings(directory.filePath(QStringLiteral("swiftify.conf")));
+        PlayHistory history(QString {});
+        const QDateTime start = QDateTime::currentDateTimeUtc().addSecs(-600);
+        const Song a = makeSong(QStringLiteral("a"), QStringLiteral("A"), QStringLiteral("x"), QStringLiteral("X"));
+        const Song b = makeSong(QStringLiteral("b"), QStringLiteral("B"), QStringLiteral("y"), QStringLiteral("Y"));
+        QVERIFY(history.record(a, start, 90'000));
+        // whatever source the stats are from
+        settings.setStatsSource(QStringLiteral("statsfm"));
+        StatsStore store(&settings, nullptr, nullptr, &history, nullptr);
+        QCOMPARE(store.played()->count(), 1);
+
+        // a new play goes on top, the rows already there stay as they were
+        const quint64 first = store.played()->at(0).instanceId;
+        QVERIFY(history.record(b, start.addSecs(200), 90'000));
+        QVERIFY(history.record(a, start.addSecs(400), 90'000));
+        QCOMPARE(store.played()->count(), 3);
+        QCOMPARE(store.played()->at(0).uri, a.uri);
+        QCOMPARE(store.played()->at(1).uri, b.uri);
+        QCOMPARE(store.played()->at(2).instanceId, first);
+        // a row a play, though the song is the same
+        QVERIFY(store.played()->at(0).instanceId != first);
+        QCOMPARE(store.playedAt(0), start.addSecs(400));
+        QCOMPARE(store.playedAt(2), start);
+        QVERIFY(!store.playedAt(3).isValid());
+    }
+
     void storeShowsLocalStatsAndFollowsSettings()
     {
         QTemporaryDir directory;

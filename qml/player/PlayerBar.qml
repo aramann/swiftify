@@ -360,8 +360,24 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
 
-                // in the flow, a song can be turned down outright, however
-                // much of it was heard, and what is like it with it
+                // in the flow, a song can be put off for now, which says
+                // nothing against it, as a skip says nothing either
+                IconButton {
+                    id: notNow
+                    anchors.verticalCenter: parent.verticalCenter
+                    Reveal.shown: Station.active && Player.hasSong && !Player.currentSong.isLocalFile
+                    scheme: root.scheme
+                    symbol: "snooze"
+                    size: 28
+                    iconSize: 18
+                    tooltip: qsTr("Not Now")
+                    onClicked: {
+                        Station.notNow(Player.currentSong)
+                        UiState.toastRequested(qsTr("Not in the Flow for a couple of weeks"))
+                    }
+                }
+                // or turned down outright, however much of it was heard, and
+                // what is like it with it
                 IconButton {
                     id: dislike
                     anchors.verticalCenter: parent.verticalCenter
@@ -376,6 +392,26 @@ Item {
                         UiState.toastRequested(artist.length > 0
                                                ? qsTr("No more %1 in the Flow, and less like it").arg(artist)
                                                : qsTr("This song is out of the Flow, and there will be less like it"))
+                    }
+                }
+                // or asked for more of: liking it now, which shapes this run
+                // of the flow and no more, where the star is for keeping it
+                IconButton {
+                    id: moreLike
+                    anchors.verticalCenter: parent.verticalCenter
+                    Reveal.shown: Station.active && Player.hasSong && !Player.currentSong.isLocalFile
+                    scheme: root.scheme
+                    symbol: "thumb_up"
+                    size: 28
+                    iconSize: 18
+                    toggled: Station.tasteRevision >= 0 && Player.hasSong && Station.wantsMoreLike(Player.currentSong.uri)
+                    tooltip: toggled ? qsTr("Enough Like This") : qsTr("More Like This Now")
+                    onClicked: {
+                        const song = Player.currentSong
+                        Station.moreLike(song)
+                        UiState.toastRequested(Station.wantsMoreLike(song.uri)
+                                               ? qsTr("More like this in the Flow for now")
+                                               : qsTr("The Flow is back to its usual mix"))
                     }
                 }
                 SaveStar {

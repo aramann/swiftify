@@ -681,6 +681,13 @@ private slots:
         QTRY_VERIFY(player.currentSong().uri != first.uri);
         QVERIFY(flow.isActive());
 
+        // When: the song playing is not wanted now, the next one plays, and it is not turned down
+        const Song later = player.currentSong();
+        flow.notNow(later);
+        QTRY_VERIFY(player.currentSong().uri != later.uri);
+        QVERIFY(!flow.isDisliked(later.uri));
+        QVERIFY(flow.isActive());
+
         // When: a new song is banished, whose own radio has an artist queued from another radio
         const auto isNew = [&](const Song &song) { return !isSaved(song); };
         const auto radioOf = [](const Song &song) { return song.name.section(u'n', 0, 0); };
@@ -723,6 +730,44 @@ private slots:
             return std::none_of(upcoming.cbegin(), upcoming.cend(), [&](const Song &song) { return song.artists == like->artists; });
         }()));
         QVERIFY(flow.isActive());
+
+        // When: more like the song playing is asked for
+        const Song liked = player.currentSong();
+        flow.moreLike(liked);
+        // Then: what was queued past the next song makes way, and its radio is asked for
+        QVERIFY(flow.wantsMoreLike(liked.uri));
+        QVERIFY(player.upNextSongs().size() <= 1);
+        const auto fromItsRadio = [&] {
+            const QList<Song> upcoming = player.upNextSongs();
+            return std::count_if(upcoming.cbegin(), upcoming.cend(),
+                                 [](const Song &song) { return song.name.startsWith(QLatin1StringView("alikeit")); });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            settle();
+            if (const auto radio = rig.core.take(QStringLiteral("radio"))) {
+                radio->succeed(radio->argument == liked.uri ? QStringLiteral(R"({"uri":"spotify:playlist:alikeit"})")
+                                                            : QStringLiteral(R"({"uri":"spotify:playlist:radio%1"})").arg(++radios));
+            }
+            if (const auto list = rig.core.take(QStringLiteral("playlist"))) {
+                QJsonArray items;
+                const QString radio = list->argument.section(u':', 2);
+                for (int index = 0; index < 8; ++index) {
+                    items.append(QJsonObject {{QStringLiteral("item"), track(radio + QStringLiteral("n%1").arg(index),
+                                                                             radio + QStringLiteral(" artist %1").arg(index))}});
+                }
+                list->succeed(QString::fromUtf8(QJsonDocument(QJsonObject {{QStringLiteral("items"), items}}).toJson()));
+            }
+            if (const auto features = rig.core.take(QStringLiteral("features"))) {
+                features->succeed(QStringLiteral(R"({"features":[]})"));
+            }
+            return fromItsRadio() > 0;
+        }()), 5000);
+        // and gives a good half of the new songs that follow
+        QVERIFY2(fromItsRadio() >= 6, qPrintable(QString::number(fromItsRadio())));
+        QVERIFY(flow.isActive());
+        // When: it is asked again, it is taken back
+        flow.moreLike(liked);
+        QVERIFY(!flow.wantsMoreLike(liked.uri));
 
         // When: something else plays, the flow is over
         player.playSong(queue.constLast());

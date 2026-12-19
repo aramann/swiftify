@@ -564,6 +564,7 @@ void LibraryStore::goBack()
     case Page::LocalFiles: showLocalFiles(); break;
     case Page::LocalTracks: showLocalTracks(); break;
     case Page::Stats: showStats(); break;
+    case Page::Recent: showRecent(); break;
     case Page::Playlist: {
         if (isLocalId(destination.playlistId)) {
             const Playlist local = m_localFiles ? m_localFiles->playlist(destination.playlistId) : Playlist {};
@@ -680,6 +681,12 @@ void LibraryStore::showStats()
 {
     cancelDetailLoads();
     navigate({Page::Stats});
+}
+
+void LibraryStore::showRecent()
+{
+    cancelDetailLoads();
+    navigate({Page::Recent});
 }
 
 void LibraryStore::selectPlaylistById(const QString &id)

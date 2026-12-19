@@ -61,8 +61,11 @@ QList<Song> pickFamiliar(const QList<Song> &saved, const QHash<QString, Listenin
                          const Taste *taste = nullptr);
 
 /// takes `count` of the candidates, a seed at a time in turn so no one seed
-/// fills a batch, and removes them from `pool`
-QList<Candidate> takeFresh(QList<Candidate> &pool, int count, QRandomGenerator &random);
+/// fills a batch, and removes them from `pool`. the radios of `favoured`
+/// seeds, what the person asked for more of, give `favouredShare` of them
+/// first, as far as they have that many, and then take their turns with the rest
+QList<Candidate> takeFresh(QList<Candidate> &pool, int count, QRandomGenerator &random,
+                           const QStringList &favoured = {}, double favouredShare = 0);
 
 /// the first artist of a song, what spacing goes by
 QString leadArtist(const Song &song);

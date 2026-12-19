@@ -43,6 +43,9 @@ namespace swiftify {
 
 namespace {
 
+/// the latest plays the played list holds
+constexpr qsizetype kPlayedShown = 1000;
+
 StatsStore *s_instance = nullptr;
 
 const QString kStatsFm = QStringLiteral("statsfm");
@@ -84,6 +87,7 @@ StatsStore::StatsStore(Settings *settings, SpotifySession *session, QNetworkAcce
     , m_recent(new StatsListModel(this))
     , m_topTrackSongs(new SongListModel(this))
     , m_recentSongs(new SongListModel(this))
+    , m_played(new SongListModel(this))
 {
     if (!s_instance) {
         s_instance = this;
@@ -99,9 +103,11 @@ StatsStore::StatsStore(Settings *settings, SpotifySession *session, QNetworkAcce
     });
     if (m_history) {
         connect(m_history, &PlayHistory::recorded, this, [this] {
+            followHistory();
             emit historyChanged();
             m_localRefresh.start();
         });
+        followHistory();
     }
     if (m_settings) {
         connect(m_settings, &Settings::languageChanged, this, [this] {
@@ -216,6 +222,38 @@ bool StatsStore::usesStatsFm() const
 int StatsStore::historyCount() const
 {
     return m_history ? int(m_history->records().size()) : 0;
+}
+
+QDateTime StatsStore::playedAt(int row) const
+{
+    return row >= 0 && row < m_playedAt.size() ? m_playedAt.at(row) : QDateTime();
+}
+
+void StatsStore::followHistory()
+{
+    const QList<PlayRecord> &records = m_history->records();
+    QList<Song> songs = m_played->songs();
+    QList<QDateTime> at = m_playedAt;
+    if (records.size() < m_playedFrom) {
+        songs.clear();
+        at.clear();
+        m_playedFrom = 0;
+    }
+    QList<Song> newer;
+    QList<QDateTime> newerAt;
+    for (qsizetype index = records.size() - 1; index >= m_playedFrom && newer.size() < kPlayedShown; --index) {
+        // a row of its own for each play, though the song played before
+        newer.append(records.at(index).song.freshInstance());
+        newerAt.append(records.at(index).startedAt);
+    }
+    m_playedFrom = records.size();
+    if (newer.isEmpty()) {
+        return;
+    }
+    songs = (newer + songs).mid(0, kPlayedShown);
+    // the times first: the rows that arrive ask for theirs
+    m_playedAt = (newerAt + at).mid(0, kPlayedShown);
+    m_played->setSongs(songs);
 }
 
 int StatsStore::peakHour() const

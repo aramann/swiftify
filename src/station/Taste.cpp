@@ -30,12 +30,14 @@ namespace {
 constexpr double kHalfLifeDays = 30;
 /// what has faded below this is forgotten
 constexpr double kForgotten = 0.05;
-/// a song skipped this much, as it stands, is left out: twice in a short
-/// while, or three times over a couple of months
-constexpr double kRejectedAtSkips = 1.8;
-/// a song said to be unwanted counts against its artist as this many skips
+/// a song not wanted just now sits out this long
+constexpr qint64 kSnoozeDays = 14;
+/// a song said to be unwanted counts this much against its artist
 constexpr double kDislikeWeight = 2;
-/// a finish makes up for this much of a skip of the artist
+/// a song not wanted just now counts this little against its artist: a
+/// quarter of a song turned down, and a finish makes up for it
+constexpr double kNotNowWeight = 0.5;
+/// a finish makes up for this much of what counts against the artist
 constexpr double kFinishMakesUp = 0.5;
 /// however skipped, an artist keeps this much of a chance
 constexpr double kLeastWelcome = 0.2;
@@ -69,10 +71,16 @@ void Taste::Fading::add(double more, const QDateTime &when)
     at = when;
 }
 
-void Taste::noteSkip(const Song &song, const QDateTime &now)
+void Taste::snooze(const Song &song, const QDateTime &now)
 {
-    m_songSkips[song.uri].add(1, now);
-    m_artistSkips[leadArtist(song)].add(1, now);
+    m_snoozed.insert(song.uri, now.addDays(kSnoozeDays));
+    m_artistSkips[leadArtist(song)].add(kNotNowWeight, now);
+}
+
+bool Taste::isSnoozed(const QString &uri, const QDateTime &now) const
+{
+    const auto found = m_snoozed.constFind(uri);
+    return found != m_snoozed.cend() && *found > now;
 }
 
 void Taste::noteFinished(const Song &song, const QDateTime &now)
@@ -105,19 +113,13 @@ void Taste::noteLikeUnwanted(const Song &song, const QDateTime &now)
 void Taste::undislike(const Song &song)
 {
     m_disliked.remove(song.uri);
-    m_songSkips.remove(song.uri);
+    m_snoozed.remove(song.uri);
     m_banished.removeIf([&](const auto &entry) { return entry.value() == song.uri; });
-}
-
-double Taste::skips(const QString &uri, const QDateTime &now) const
-{
-    const auto found = m_songSkips.constFind(uri);
-    return found == m_songSkips.cend() ? 0 : found->now(now);
 }
 
 bool Taste::rejects(const Song &song, const QDateTime &now) const
 {
-    return isDisliked(song.uri) || m_banished.contains(leadArtist(song)) || skips(song.uri, now) >= kRejectedAtSkips;
+    return isDisliked(song.uri) || m_banished.contains(leadArtist(song)) || isSnoozed(song.uri, now);
 }
 
 double Taste::welcome(const Song &song, const QDateTime &now) const
@@ -130,8 +132,7 @@ double Taste::welcome(const Song &song, const QDateTime &now) const
     const auto finished = m_artistFinishes.constFind(artist);
     const double against = (skipped == m_artistSkips.cend() ? 0 : skipped->now(now))
         - kFinishMakesUp * (finished == m_artistFinishes.cend() ? 0 : finished->now(now));
-    const double ofArtist = std::max(kLeastWelcome, 1.0 / (1.0 + std::max(0.0, against) / 2.0));
-    return ofArtist / (1.0 + skips(song.uri, now));
+    return std::max(kLeastWelcome, 1.0 / (1.0 + std::max(0.0, against) / 2.0));
 }
 
 QJsonObject Taste::toJson(const QDateTime &now) const
@@ -151,12 +152,18 @@ QJsonObject Taste::toJson(const QDateTime &now) const
     for (auto it = m_disliked.cbegin(); it != m_disliked.cend(); ++it) {
         disliked.insert(it.key(), stamp(it.value()));
     }
+    QJsonObject snoozed;
+    for (auto it = m_snoozed.cbegin(); it != m_snoozed.cend(); ++it) {
+        if (it.value() > now) {
+            snoozed.insert(it.key(), stamp(it.value()));
+        }
+    }
     QJsonObject banished;
     for (auto it = m_banished.cbegin(); it != m_banished.cend(); ++it) {
         banished.insert(it.key(), it.value());
     }
     return {
-        {QStringLiteral("songSkips"), fadings(m_songSkips)},
+        {QStringLiteral("snoozed"), snoozed},
         {QStringLiteral("artistSkips"), fadings(m_artistSkips)},
         {QStringLiteral("artistFinishes"), fadings(m_artistFinishes)},
         {QStringLiteral("disliked"), disliked},
@@ -176,9 +183,13 @@ Taste Taste::fromJson(const QJsonObject &json)
         return all;
     };
     Taste taste;
-    taste.m_songSkips = fadings(QStringLiteral("songSkips"));
     taste.m_artistSkips = fadings(QStringLiteral("artistSkips"));
     taste.m_artistFinishes = fadings(QStringLiteral("artistFinishes"));
+    // skips once counted against songs too; they say nothing now, and are left behind
+    const QJsonObject snoozed = json.value(QStringLiteral("snoozed")).toObject();
+    for (auto it = snoozed.constBegin(); it != snoozed.constEnd(); ++it) {
+        taste.m_snoozed.insert(it.key(), parseStamp(it.value()));
+    }
     const QJsonObject disliked = json.value(QStringLiteral("disliked")).toObject();
     for (auto it = disliked.constBegin(); it != disliked.constEnd(); ++it) {
         taste.m_disliked.insert(it.key(), parseStamp(it.value()));

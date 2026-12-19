@@ -102,6 +102,9 @@ class StatsStore : public QObject {
 
     /// plays kept on this computer, all told
     Q_PROPERTY(int historyCount READ historyCount NOTIFY historyChanged FINAL)
+    /// the songs played on this computer, the latest first, a row a play,
+    /// whatever source the stats are from (playedAt)
+    Q_PROPERTY(swiftify::SongListModel *played READ played CONSTANT FINAL)
 
 public:
     StatsStore(Settings *settings, SpotifySession *session, QNetworkAccessManager *network, PlayHistory *history,
@@ -155,6 +158,9 @@ public:
     int calendarTotal() const { return m_calendarTotal; }
 
     int historyCount() const;
+    SongListModel *played() const { return m_played; }
+    /// when the play in row `row` of played began
+    Q_INVOKABLE QDateTime playedAt(int row) const;
 
     /// reads the stats again
     Q_INVOKABLE void refresh();
@@ -178,6 +184,9 @@ signals:
     void historyChanged();
 
 private:
+    /// brings played up to the history: the latest plays go on top, so the
+    /// list keeps its rows and where it was scrolled to
+    void followHistory();
     bool usesStatsFm() const;
     void setLoading(bool loading);
     void setError(const QString &message);
@@ -214,6 +223,11 @@ private:
     StatsListModel *m_recent;
     SongListModel *m_topTrackSongs;
     SongListModel *m_recentSongs;
+    SongListModel *m_played;
+    /// when each row of m_played began, row for row
+    QList<QDateTime> m_playedAt;
+    /// how many of the history's plays m_played was made from
+    qsizetype m_playedFrom = 0;
 
     QVariantList m_calendarWeeks;
     QVariantList m_calendarMonths;

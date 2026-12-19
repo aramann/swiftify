@@ -28,14 +28,16 @@
 namespace swiftify::station {
 
 /// what the flow has learnt of the person's taste, kept between sessions:
-/// songs skipped early, songs heard to the end, and songs and artists they
-/// said they do not want. skips and finishes fade, half gone in a month, so a
-/// bad day does not count forever; what is said to be unwanted stays so until
-/// it is wanted again.
+/// songs heard to the end, songs not wanted just now, and songs and artists
+/// they said they do not want. a skip says nothing, and not wanting a song
+/// at the moment says only a little against its artist. finishes fade, half gone in a month; a
+/// song not wanted now comes back in a couple of weeks; what is said to be
+/// unwanted stays so until it is wanted again.
 class Taste {
 public:
-    /// a skipped song, and its artist a little
-    void noteSkip(const Song &song, const QDateTime &now);
+    /// the person does not want to hear the song now: it sits out a while,
+    /// and its artist comes a little less often
+    void snooze(const Song &song, const QDateTime &now);
     /// a song heard to the end, its artist a little more welcome
     void noteFinished(const Song &song, const QDateTime &now);
     /// the person does not want the song in the flow; counts against its artist as two skips
@@ -48,12 +50,12 @@ public:
     void undislike(const Song &song);
 
     bool isDisliked(const QString &uri) const { return m_disliked.contains(uri); }
-    /// skips of the song as they stand now, faded
-    double skips(const QString &uri, const QDateTime &now) const;
-    /// a song left out of the flow: it or its artist unwanted, or skipped again and again
+    /// whether the song is sitting out, not wanted just now
+    bool isSnoozed(const QString &uri, const QDateTime &now) const;
+    /// a song left out of the flow: it or its artist unwanted, or it not wanted just now
     bool rejects(const Song &song, const QDateTime &now) const;
-    /// how welcome a song is, 0 to 1: lower for one skipped, and for an
-    /// artist skipped more than heard out, though never quite gone
+    /// how welcome a song is, 0 to 1: lower for an artist turned down more
+    /// than heard out, or like ones turned down, though never quite gone
     double welcome(const Song &song, const QDateTime &now) const;
 
     QJsonObject toJson(const QDateTime &now) const;
@@ -68,7 +70,10 @@ private:
         void add(double more, const QDateTime &when);
     };
 
-    QHash<QString, Fading> m_songSkips;
+    /// songs not wanted just now, and until when
+    QHash<QString, QDateTime> m_snoozed;
+    /// what counts against each artist: songs of theirs turned down, and
+    /// their being like songs turned down
     QHash<QString, Fading> m_artistSkips;
     QHash<QString, Fading> m_artistFinishes;
     QHash<QString, QDateTime> m_disliked;

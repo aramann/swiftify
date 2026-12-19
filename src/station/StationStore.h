@@ -51,9 +51,9 @@ class SpotifySession;
 /// they love, with saved songs they have not heard in a while among them, a
 /// third or so. only saved songs are made radios of: what the flow itself
 /// came up with, heard out or not, would lead it further off with each radio.
-/// a song skipped early tells against the radio it came from, one banished
-/// takes what is like it along, a song saved along the way becomes a radio
-/// of its own, and the mood (calmer to livelier) keeps to how energetic
+/// a song skipped says nothing, one not wanted just now sits out a couple of
+/// weeks, one heard out is liked, one banished takes what is like it along, a song saved along the way becomes a radio
+/// of its own, one asked for more of a radio that leads the run, and the mood (calmer to livelier) keeps to how energetic
 /// spotify measured each song to be.
 ///
 /// it is a queue of the player's (PlaybackController::playContext), topped
@@ -95,6 +95,10 @@ public:
     /// the person does not want `song` in the flow: it is left out from now
     /// on, its artist less often, and if it is playing in the flow the next song plays
     Q_INVOKABLE void dislike(const swiftify::Song &song);
+    /// the person does not want to hear `song` now: it sits out a couple of
+    /// weeks, its artist comes a little less often, and if it is playing in
+    /// the flow the next song plays
+    Q_INVOKABLE void notNow(const swiftify::Song &song);
     /// the person wants nothing like `song`: it is out, and so is its artist
     /// unless they saved several songs of theirs; the rest of the radio it
     /// came from goes, queued songs too, and the artists spotify puts next
@@ -103,6 +107,12 @@ public:
     /// `song` may play in the flow again
     Q_INVOKABLE void undislike(const swiftify::Song &song);
     Q_INVOKABLE bool isDisliked(const QString &uri) const { return m_taste.isDisliked(uri); }
+    /// the person wants more like `song` now: its radio is asked for next,
+    /// gives a good half of the new songs while it lasts, and what was queued
+    /// past the next song makes way for it. it holds for this run of the flow
+    /// and says nothing of their taste beyond it; asked again, it is taken back
+    Q_INVOKABLE void moreLike(const swiftify::Song &song);
+    Q_INVOKABLE bool wantsMoreLike(const QString &uri) const { return m_wantedMore.contains(uri); }
 
     /// how lively a song sounds, 0 to 1, from how spotify measured it
     static double liveliness(double energy, double danceability, double tempo, double acousticness);
@@ -137,6 +147,9 @@ private:
     void dropOldRadios();
     /// what spotify puts next to `song`, turned down, is less welcome
     QCoro::Task<> runTellAgainstLike(Song song, CancelToken token);
+    /// what is queued past the next song was chosen for what no longer
+    /// holds: the new songs of it go back to choose from, and the queue fills again
+    void chooseAgain();
     /// takes the queued songs `unwanted` picks out of what is to play
     void dropQueued(const std::function<bool(const Song &)> &unwanted);
     /// saved songs by each artist, by station::leadArtist
@@ -155,7 +168,7 @@ private:
     void topUpIfLow();
     /// a top-up added nothing: it is tried again soon, sooner than the next song
     void topUpFailed();
-    /// the song that played was skipped or heard, and what that says
+    /// the song that played was heard out or not, and what that says
     void judge(const Song &song, qint64 heardMs);
     /// less of the radio `song` came from, and not its artist for a while
     void tellAgainst(const Song &song);
@@ -196,7 +209,9 @@ private:
     QStringList m_seedOrder;
     /// songs saved while the flow played them, still to be made radios of
     QStringList m_savedSeeds;
-    /// artists skipped, left out for a while: artist and songs to go
+    /// songs the person wants more like now (moreLike), seeds of radios all
+    QStringList m_wantedMore;
+    /// artists turned down, left out for a while: artist and songs to go
     QHash<QString, int> m_restingArtists;
     /// how lively each song is, by track id, as far as known
     QHash<QString, float> m_liveliness;

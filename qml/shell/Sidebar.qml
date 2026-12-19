@@ -89,6 +89,14 @@ Item {
             }
             NavigationItem {
                 width: parent.width
+                text: qsTr("Recently Played")
+                iconShape: "clover4"
+                symbol: "history"
+                selected: root.isSelected(Library.Page.Recent)
+                onClicked: Library.showRecent()
+            }
+            NavigationItem {
+                width: parent.width
                 text: qsTr("Local Files")
                 iconShape: "clamShell"
                 symbol: "folder_open"
