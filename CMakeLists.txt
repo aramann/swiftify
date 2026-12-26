@@ -82,7 +82,7 @@ if(SWIFTIFY_SOLOIST)
     find_package(Qt6 6.10 REQUIRED COMPONENTS WebSockets)
 endif()
 if(SWIFTIFY_LOCAL_VIDEO)
-    find_package(Qt6 6.10 REQUIRED COMPONENTS Multimedia MultimediaQuick)
+    find_package(Qt6 6.10 REQUIRED COMPONENTS Multimedia MultimediaPrivate MultimediaQuick)
 endif()
 find_package(Qt6Keychain REQUIRED)
 if(WIN32)
@@ -263,6 +263,7 @@ endif()
 if(NOT SWIFTIFY_LOCAL_VIDEO)
     list(FILTER SWIFTIFY_SOURCES EXCLUDE REGEX "^src/playback/LocalVideoPlayer\\.(cpp|h)$")
     list(FILTER SWIFTIFY_SOURCES EXCLUDE REGEX "^src/library/LocalVideoProbe\\.(cpp|h)$")
+    list(FILTER SWIFTIFY_SOURCES EXCLUDE REGEX "^src/system/macos/VideoStill\\.(mm|h)$")
 endif()
 
 file(GLOB_RECURSE SWIFTIFY_QML CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
@@ -364,6 +365,8 @@ if(SWIFTIFY_SOLOIST)
 endif()
 if(SWIFTIFY_LOCAL_VIDEO)
     target_link_libraries(swiftify_app PUBLIC Qt6::Multimedia)
+    # which media backend qt loaded, that only its private headers tell
+    target_link_libraries(swiftify_app PRIVATE Qt6::MultimediaPrivate)
 endif()
 if(SWIFTIFY_DESKTOP_INTEGRATION)
     target_link_libraries(swiftify_app PUBLIC PkgConfig::PULSE)
@@ -382,6 +385,10 @@ if(APPLE)
     # now playing holds its objective-c objects with arc
     set_source_files_properties(src/system/macos/NowPlaying.mm src/system/macos/MacWindow.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    if(SWIFTIFY_LOCAL_VIDEO)
+        target_link_libraries(swiftify_app PUBLIC "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics")
+        set_source_files_properties(src/system/macos/VideoStill.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    endif()
 endif()
 target_link_libraries(swiftify_app PUBLIC
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent Qt6::Qml Qt6::Quick Qt6::QuickControls2

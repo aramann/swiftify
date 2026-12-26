@@ -27,13 +27,13 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QVideoSink>
 
 #include <memory>
 #include <vector>
 
 class QAudioBuffer;
 class QVideoFrame;
-class QVideoSink;
 struct SwiftifyLiveBuffer;
 
 namespace swiftify {
@@ -43,7 +43,8 @@ class PlaybackCore;
 /// plays local video files via Qt Multimedia: decoded audio buffers are routed
 /// through spotify-core's live buffer so video audio uses Swiftify's own audio
 /// output, volume, equalizer and spectrum analyser (falling back to QAudioOutput
-/// when the core does not support live buffers). video frames render only when
+/// when the core does not support live buffers, or the media backend hands out
+/// no decoded audio). video frames render only when
 /// a QML VideoOutput is attached (in immersive mode); detaching returns cleanly
 /// to audio-only playback without interrupting sound.
 class LocalVideoPlayer : public QObject {
@@ -52,6 +53,11 @@ class LocalVideoPlayer : public QObject {
 public:
     explicit LocalVideoPlayer(PlaybackCore *core, QObject *parent = nullptr);
     ~LocalVideoPlayer() override;
+
+    /// the media backend hands out the audio it decodes, and reads mkv: only
+    /// ffmpeg's does. homebrew's qt comes with macos's AVFoundation alone,
+    /// where a QAudioBufferOutput stays silent
+    static bool hasFfmpegBackend();
 
     QCoro::Task<> openAndPlay(QString path, quint32 initialPositionMs = 0);
 
@@ -92,9 +98,13 @@ private:
     void handleVideoFrame(const QVideoFrame &frame);
     void handleAudioBuffer(const QAudioBuffer &buffer);
     void detachSinkConnection();
+    void showVideoOn(QVideoSink *sink);
 
     PlaybackCore *m_core;
     QMediaDevices m_mediaDevices;
+    /// AVFoundation gives no frames to a sink that joins after the video has
+    /// started, so there this one stays on the player and passes them on
+    QVideoSink m_frames;
     QMediaPlayer m_player;
     QAudioOutput m_audioOutput;
     std::unique_ptr<QAudioBufferOutput> m_audioBufferOutput;

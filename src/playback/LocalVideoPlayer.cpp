@@ -24,6 +24,7 @@
 
 #include <swiftify_core.h>
 
+#include <private/qplatformmediaintegration_p.h>
 #include <QAudioBuffer>
 #include <QAudioDevice>
 #include <QAudioFormat>
@@ -104,6 +105,12 @@ LocalVideoPlayer::LocalVideoPlayer(PlaybackCore *core, QObject *parent)
         }
     });
 
+    connect(&m_frames, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &frame) {
+        if (m_attachedSink) {
+            m_attachedSink->setVideoFrame(frame);
+        }
+    });
+
     ensureAudioPipeline();
 }
 
@@ -112,6 +119,7 @@ LocalVideoPlayer::~LocalVideoPlayer()
     ++m_loadGeneration;
     emit loadCancelled();
     detachSinkConnection();
+    m_attachedSink = nullptr;
     m_player.stop();
     stopAudioRoute();
     m_player.setVideoSink(nullptr);
@@ -119,8 +127,17 @@ LocalVideoPlayer::~LocalVideoPlayer()
     m_player.setAudioOutput(nullptr);
 }
 
+bool LocalVideoPlayer::hasFfmpegBackend()
+{
+    auto *backend = QPlatformMediaIntegration::instance();
+    return backend && backend->name() == QLatin1String("ffmpeg");
+}
+
 void LocalVideoPlayer::ensureAudioPipeline()
 {
+    if (!hasFfmpegBackend()) {
+        return;
+    }
     const quint32 targetRate = (m_core && m_core->liveOutputRate() > 0) ? m_core->liveOutputRate() : kDefaultRate;
     if (m_audioBufferOutput && m_liveRate == targetRate) {
         return;
@@ -136,7 +153,7 @@ void LocalVideoPlayer::ensureAudioPipeline()
 bool LocalVideoPlayer::startAudioRoute()
 {
     ensureAudioPipeline();
-    if (m_core && m_liveBuffer && m_core->playLiveBuffer(m_liveBuffer.get())) {
+    if (m_core && m_audioBufferOutput && m_liveBuffer && m_core->playLiveBuffer(m_liveBuffer.get())) {
         m_usingCoreAudio = true;
         // audio plays through spotify-core's output, equalizer and spectrum
         m_player.setAudioOutput(nullptr);
@@ -177,7 +194,9 @@ QCoro::Task<> LocalVideoPlayer::openAndPlay(QString path, quint32 initialPositio
     m_player.stop();
     stopAudioRoute();
     ensureAudioPipeline();
-    m_player.setVideoSink(m_attachedSink);
+    // the last video's
+    m_frames.setVideoFrame({});
+    showVideoOn(m_attachedSink);
 
     const auto request = std::make_shared<LoadRequest>();
     bool settled = false;
@@ -368,14 +387,14 @@ void LocalVideoPlayer::attachVideoOutput(QObject *videoOutput)
     if (m_attachedSink) {
         m_frameConnection = connect(m_attachedSink, &QVideoSink::videoFrameChanged,
                                     this, &LocalVideoPlayer::handleVideoFrame);
-        m_player.setVideoSink(m_attachedSink);
+        showVideoOn(m_attachedSink);
         // when paused on a video and opening immersive mode, nudge the
         // position so the current frame decodes into the newly attached sink
         if (m_player.playbackState() == QMediaPlayer::PausedState && !m_player.source().isEmpty()) {
             m_player.setPosition(m_player.position());
         }
     } else {
-        m_player.setVideoSink(nullptr);
+        showVideoOn(nullptr);
     }
 }
 
@@ -387,8 +406,21 @@ void LocalVideoPlayer::detachVideoOutput(QObject *videoOutput)
     detachSinkConnection();
     m_attachedOutput = nullptr;
     m_attachedSink = nullptr;
-    m_player.setVideoSink(nullptr);
+    showVideoOn(nullptr);
     setVideoReady(false);
+}
+
+void LocalVideoPlayer::showVideoOn(QVideoSink *sink)
+{
+    if (hasFfmpegBackend()) {
+        m_player.setVideoSink(sink);
+        return;
+    }
+    m_player.setVideoSink(&m_frames);
+    // paused, no other frame may come for a while
+    if (sink && m_frames.videoFrame().isValid()) {
+        sink->setVideoFrame(m_frames.videoFrame());
+    }
 }
 
 void LocalVideoPlayer::detachSinkConnection()

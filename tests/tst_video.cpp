@@ -21,6 +21,7 @@
 #include "app/Fonts.h"
 #include "library/LocalLibrary.h"
 #include "library/LocalVideoProbe.h"
+#include "playback/LocalVideoPlayer.h"
 #include "playback/PlaybackState.h"
 #include "spotify/SpotifyTypes.h"
 
@@ -168,7 +169,9 @@ private slots:
         QCOMPARE(library.addSources({QUrl::fromLocalFile(media.path())}), 1);
         QVERIFY(scanned.wait(15'000));
 
-        QCOMPARE(library.songs()->count(), 3);
+        // mkv is ffmpeg's alone to read
+        const bool readsMkv = LocalVideoPlayer::hasFfmpegBackend();
+        QCOMPARE(library.songs()->count(), readsMkv ? 3 : 2);
         const auto findByName = [&](const QString &name) -> Song {
             for (const Song &s : library.songs()->songs()) {
                 if (s.name == name) {
@@ -189,10 +192,12 @@ private slots:
         QVERIFY(!thumb.isNull());
 
         const Song foundMkv = findByName(QStringLiteral("Live Set"));
-        QVERIFY(foundMkv.isValid());
-        QVERIFY(foundMkv.isVideo);
-        QVERIFY(foundMkv.durationMs >= 1000);
-        QVERIFY(foundMkv.artworkUrl.isLocalFile());
+        QCOMPARE(foundMkv.isValid(), readsMkv);
+        if (readsMkv) {
+            QVERIFY(foundMkv.isVideo);
+            QVERIFY(foundMkv.durationMs >= 1000);
+            QVERIFY(foundMkv.artworkUrl.isLocalFile());
+        }
 
         const Song foundAudioMp4 = findByName(QStringLiteral("Audio Only MP4"));
         QVERIFY(foundAudioMp4.isValid());
@@ -233,8 +238,10 @@ private slots:
         QVERIFY(player.durationMs() >= 2'000);
 
         // audio buffer output should feed live analysis for PlayerBar/SongRow meters
-        QTRY_VERIFY_WITH_TIMEOUT(core.liveAnalysisCalls > 0, 5'000);
-        QVERIFY(core.liveAnalysisSamples > 0);
+        if (LocalVideoPlayer::hasFfmpegBackend()) {
+            QTRY_VERIFY_WITH_TIMEOUT(core.liveAnalysisCalls > 0, 5'000);
+            QVERIFY(core.liveAnalysisSamples > 0);
+        }
 
         // now attach a QVideoSink mid-playback (entering immersive mode)
         QVideoSink sink;
@@ -444,8 +451,41 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying(), 3'000);
     }
 
+    /// with no decoded audio to hand the core, the video plays its own rather
+    /// than leaving the core a buffer that stays empty
+    void videoPlaysItsOwnAudioWithoutFfmpeg()
+    {
+        if (!hasFfmpeg()) {
+            QSKIP("ffmpeg not available to synthesize test videos");
+        }
+        if (LocalVideoPlayer::hasFfmpegBackend()) {
+            QSKIP("this media backend hands out its audio");
+        }
+        QTemporaryDir directory;
+        const QString videoPath = directory.filePath(QStringLiteral("own.mp4"));
+        QVERIFY(generateVideoFile(videoPath, 320, 180, 3.0, QStringLiteral("Own"), QStringLiteral("Tester"), 48000));
+        testing::FakeCore core;
+        core.fakeLiveRate = 48'000;
+        LocalVideoPlayer player(&core);
+        player.setVolume(0.0f);
+        player.openAndPlay(videoPath);
+        QTRY_VERIFY_WITH_TIMEOUT(player.positionMs() > 300, 10'000);
+        QVERIFY(!player.isUsingCoreAudio());
+        QCOMPARE(core.playLiveCalls, 0);
+        player.pause();
+        const quint32 paused = player.positionMs();
+        QTest::qWait(200);
+        QVERIFY(player.positionMs() - paused < 100);
+        player.play();
+        QTRY_VERIFY_WITH_TIMEOUT(player.positionMs() > paused + 200, 5'000);
+        QCOMPARE(core.playLiveCalls, 0);
+    }
+
     void videoRoutesAudioThroughCoreLiveBufferAtNativeRate()
     {
+        if (!LocalVideoPlayer::hasFfmpegBackend()) {
+            QSKIP("this media backend hands out no audio");
+        }
         if (!hasFfmpeg()) {
             QSKIP("ffmpeg not available to synthesize test videos");
         }

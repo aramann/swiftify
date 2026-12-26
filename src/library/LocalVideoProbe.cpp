@@ -17,6 +17,9 @@
  */
 
 #include "library/LocalVideoProbe.h"
+#ifdef Q_OS_MACOS
+#include "system/macos/VideoStill.h"
+#endif
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -312,6 +315,12 @@ QJsonObject probeVideoTags(const QString &path, const QString &artworkDirectory,
         if (artworkPath.isEmpty()) {
             artworkPath = folderCover(path);
         }
+#ifdef Q_OS_MACOS
+        if (artworkPath.isEmpty() && hasVideo && !artworkDirectory.isEmpty()) {
+            const qint64 at = durationMs > 2'000 ? std::min<qint64>(durationMs / 10, 5'000) : 0;
+            artworkPath = writeThumbnail(videoStill(path, at, kMaxThumbnailSize), artworkDirectory);
+        }
+#endif
         if (artworkPath.isEmpty() && hasVideo && !artworkDirectory.isEmpty()) {
             QImage frameImage;
             QEventLoop frameLoop;
