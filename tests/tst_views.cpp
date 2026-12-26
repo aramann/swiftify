@@ -69,6 +69,7 @@
 #include <QtMath>
 #include <rhi/qrhi.h>
 
+#include <functional>
 #include <utility>
 
 using namespace swiftify;
@@ -1134,6 +1135,70 @@ Flickable {
             rig.player.lyrics()->setLines({longer});
             Rig::settle();
         }
+    }
+
+    void aJapaneseLineShowsItsRomaji()
+    {
+        Rig rig;
+        rig.settings.setPerformanceMode(true);
+        QFile lyrics(rig.directory.filePath(QStringLiteral("sung.lrc")));
+        QVERIFY(lyrics.open(QIODevice::WriteOnly));
+        lyrics.write("[00:00.00]placeholder\n");
+        lyrics.close();
+        Song song;
+        song.uri = QUrl::fromLocalFile(rig.directory.filePath(QStringLiteral("sung.flac"))).toString();
+        song.durationMs = 200'000;
+        rig.player.play(song, {song});
+        Rig::settle();
+        LyricLine line{0, 200'000, QStringLiteral("さくら")};
+        line.syllables = {{0, 1, 0, 1000}, {1, 2, 1000, 200'000}};
+        for (const QString &view : {QStringLiteral("ImmersiveLyrics"), QStringLiteral("LyricsPanel")}) {
+            rig.player.lyrics()->setLines({line});
+            rig.settings.setLyricsRomajiMode(QStringLiteral("off"));
+            const auto panel = rig.show(view);
+            QVERIFY(panel);
+            Rig::settle();
+            // delegates are the scene's children, not the list's
+            const auto find = [&panel](const QString &name) {
+                QQuickItem *found = nullptr;
+                const std::function<void(QQuickItem *)> look = [&](QQuickItem *item) {
+                    if (item->objectName() == name) found = item;
+                    for (QQuickItem *child : item->childItems()) look(child);
+                };
+                look(panel.get());
+                return found;
+            };
+            auto *words = find(QStringLiteral("lyricText"));
+            auto *romaji = find(QStringLiteral("lyricRomaji"));
+            QVERIFY(words && romaji);
+            QQuickItem *row = words->parentItem()->parentItem();
+            const qreal plain = row->height();
+            QVERIFY(!romaji->isVisible());
+
+            rig.settings.setLyricsRomajiMode(QStringLiteral("partial"));
+            Rig::settle();
+            QVERIFY(romaji->isVisible());
+            QCOMPARE(romaji->property("text").toString(), QStringLiteral("sakura"));
+            QCOMPARE(words->property("text").toString(), line.words);
+            QVERIFY(row->height() >= plain + romaji->height());
+            QVERIFY(words->property("canSweep").toBool());
+
+            // in the words' place, where the words' timing no longer fits
+            rig.settings.setLyricsRomajiMode(QStringLiteral("full"));
+            Rig::settle();
+            QVERIFY(!romaji->isVisible());
+            QCOMPARE(words->property("text").toString(), QStringLiteral("sakura"));
+            QVERIFY(!words->property("canSweep").toBool());
+        }
+        // chinese, which has no kana to read, isn't said twice
+        rig.settings.setLyricsRomajiMode(QStringLiteral("partial"));
+        const auto panel = rig.show(QStringLiteral("LyricsPanel"));
+        QVERIFY(panel);
+        QQmlComponent component(&rig.engine);
+        component.setData("import Swiftify\nLyricLineBody { words: '你好'; romaji: '你好' }", QUrl());
+        const std::unique_ptr<QObject> body(component.create());
+        QVERIFY2(body, qPrintable(component.errorString()));
+        QVERIFY(!body->property("romajiShown").toBool());
     }
 
     void aWordTimedLineIsSungUpToWhereTheSongIs()

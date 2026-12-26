@@ -743,5 +743,9 @@
   "Yesterday, %1": "Вчера, %1",
   "Nothing Played Yet": "Пока ничего не играло",
   "A song shows up here once you have listened to it for 30 seconds.": "Трек появится здесь, когда вы прослушаете его хотя бы 30 секунд.",
-  "Keeping a listening history is turned off in Settings.": "История прослушиваний выключена в настройках."
+  "Keeping a listening history is turned off in Settings.": "История прослушиваний выключена в настройках.",
+  "Japanese lyrics": "Японские тексты",
+  "Off": "Выкл",
+  "Partial": "Частично",
+  "Full": "Полностью"
 }

@@ -17,6 +17,7 @@
  */
 
 #include "playback/Lyrics.h"
+#include "playback/Romaji.h"
 
 #include <QDir>
 #include <QFile>
@@ -229,6 +230,7 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
     const LyricLine &line = m_lines.at(index.row());
     switch (role) {
     case WordsRole: return line.words;
+    case RomajiRole: return line.romaji;
     case StartTimeMsRole: return line.startTimeMs;
     case EndTimeMsRole: return line.endTimeMs;
     case SyllablesRole: return timedWords(line.syllables);
@@ -241,6 +243,7 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> LyricsModel::roleNames() const
 {
     return {{WordsRole, "words"},
+            {RomajiRole, "romaji"},
             {StartTimeMsRole, "startTimeMs"},
             {EndTimeMsRole, "endTimeMs"},
             {SyllablesRole, "syllables"},
@@ -252,6 +255,9 @@ void LyricsModel::setLines(const QList<LyricLine> &lines)
 {
     beginResetModel();
     m_lines = lines;
+    for (LyricLine &line : m_lines) {
+        line.romaji = toRomaji(line.words);
+    }
     endResetModel();
     emit countChanged();
 }

@@ -69,6 +69,10 @@
 #else
 #include <QGuiApplication>
 #endif
+#ifdef SWIFTIFY_HAS_LOCAL_VIDEO
+#include <QAudioDevice>
+#include <QMediaDevices>
+#endif
 #include <QEvent>
 #include <QIcon>
 #include <QLocale>
@@ -258,7 +262,7 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_WIN
     WindowsIntegration::initializeProcess();
 #endif
-    logging::setupLogging();
+    logging::setupLogging(argc, argv);
 #ifdef Q_OS_LINUX
     setupAudioEnvironment();
 #endif
@@ -286,6 +290,10 @@ int main(int argc, char *argv[])
 
     SingleInstance instance;
     if (instance.forwardToRunningInstance(QCoreApplication::arguments())) {
+        if (logging::isActive()) {
+            qWarning("Another Swiftify instance is already running; forwarded command and exiting. "
+                     "Quit the running instance (check the system tray) to start a fresh logged session.");
+        }
         return EXIT_SUCCESS;
     }
 #ifdef Q_OS_MACOS
@@ -359,6 +367,11 @@ int main(int argc, char *argv[])
     library.attachPlayer(&player);
     BrowseStore browse(&session, &settings, &library);
     AudioShaping sound(&core, &settings, &session);
+#ifdef SWIFTIFY_HAS_LOCAL_VIDEO
+    // initialize Qt Multimedia on the main thread before LocalLibrary probes
+    // video files on worker threads
+    (void)QMediaDevices::defaultAudioOutput();
+#endif
     LocalLibrary localFiles(&settings);
     library.attachLocalFiles(&localFiles);
     // a song whose tags were edited shows as it is now wherever it is queued

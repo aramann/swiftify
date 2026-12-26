@@ -141,6 +141,7 @@ Item {
 
             required property int index
             required property string words
+            required property string romaji
             required property int startTimeMs
             required property int endTimeMs
             required property var syllables
@@ -175,6 +176,7 @@ Item {
                 transformOrigin: Item.TopLeft
                 spacing: 4
                 words: line.words
+                romaji: line.romaji
                 syllables: line.syllables
                 backing: line.backing
                 backingSyllables: line.backingSyllables

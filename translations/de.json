@@ -735,5 +735,9 @@
   "Yesterday, %1": "Gestern, %1",
   "Nothing Played Yet": "Noch nichts gespielt",
   "A song shows up here once you have listened to it for 30 seconds.": "Ein Song erscheint hier, sobald du ihn 30 Sekunden lang gehört hast.",
-  "Keeping a listening history is turned off in Settings.": "Der Hörverlauf ist in den Einstellungen ausgeschaltet."
+  "Keeping a listening history is turned off in Settings.": "Der Hörverlauf ist in den Einstellungen ausgeschaltet.",
+  "Japanese lyrics": "Japanische Texte",
+  "Off": "Aus",
+  "Partial": "Teilweise",
+  "Full": "Vollständig"
 }

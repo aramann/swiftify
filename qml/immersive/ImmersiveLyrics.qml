@@ -22,9 +22,8 @@ import QtQuick.Effects
 import Swiftify
 
 // the immersive lyrics (FullscreenLyrics): large bold lines, the sung one
-// bright and glowing in the cover's first colour, kept in the middle, the
-// column fading out at its edges. clicking a synchronised line flashes it and
-// seeks there.
+// bright and picked out by a pill, kept in the middle, the column fading out
+// at its edges. clicking a synchronised line flashes it and seeks there.
 Item {
     id: root
 
@@ -32,7 +31,6 @@ Item {
     /// with nothing of the window seen the column still follows the song, but
     /// lands on each line at once rather than drawing its springs and fades
     readonly property bool still: !WindowSight.seen
-    readonly property color glow: Qt.rgba(PlayerStyle.primary.r, PlayerStyle.primary.g, PlayerStyle.primary.b, 0.5)
 
     Column {
         anchors.centerIn: parent
@@ -158,6 +156,7 @@ Item {
 
             required property int index
             required property string words
+            required property string romaji
             required property int startTimeMs
             required property int endTimeMs
             required property var syllables
@@ -165,12 +164,6 @@ Item {
             required property var backingSyllables
             readonly property bool active: !Player.lyricsSynchronized || Player.activeLyricIndex === index
             property bool highlighted: false
-            property real glowStrength: active ? 1 : 0
-
-            Behavior on glowStrength {
-                enabled: !root.still
-                NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
-            }
 
             width: list.width - list.leftMargin - list.rightMargin
             // the text, with the pill's margin and its padding above and below
@@ -210,6 +203,8 @@ Item {
             }
 
 
+            // no glow goes on the letters: it leaves a soft fringe on every
+            // glyph, which reads as blurry text
             // the sung line sits on a scalloped pill
             WavyPill {
                 objectName: "lyricHighlight"
@@ -240,6 +235,7 @@ Item {
                 width: parent.width - 48
                 spacing: 6
                 words: line.words
+                romaji: line.romaji
                 syllables: line.syllables
                 backing: line.backing
                 backingSyllables: line.backingSyllables
@@ -250,6 +246,7 @@ Item {
                 color: "white"
                 fontSize: 30
                 backingFontSize: 21
+                romajiFontSize: 16
                 dotSize: 13
                 unsungAlpha: 0.45
                 backingUnsungAlpha: 0.35
@@ -258,17 +255,6 @@ Item {
                 Behavior on opacity {
                     enabled: !root.still
                     NumberAnimation { duration: Appearance.duration(320); easing.type: Easing.InOutQuad }
-                }
-
-                layer.enabled: line.glowStrength > 0.01
-                layer.effect: MultiEffect {
-                    shadowEnabled: true
-                    shadowColor: root.glow
-                    shadowOpacity: line.glowStrength
-                    shadowBlur: 1
-                    blurMax: 24
-                    shadowHorizontalOffset: 0
-                    shadowVerticalOffset: 0
                 }
             }
 

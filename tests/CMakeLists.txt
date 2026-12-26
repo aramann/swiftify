@@ -31,6 +31,7 @@ function(swiftify_test name)
 endfunction()
 
 swiftify_test(tst_settings)
+swiftify_test(tst_logging)
 swiftify_test(tst_discord FakeCore.h)
 swiftify_test(tst_translations)
 swiftify_test(tst_theme)
@@ -89,3 +90,8 @@ target_link_libraries(tst_menus PRIVATE swiftify_appplugin Qt6::GuiPrivate)
 
 swiftify_test(tst_segmented FakeCore.h ViewRig.h)
 target_link_libraries(tst_segmented PRIVATE swiftify_appplugin Qt6::GuiPrivate)
+
+if(SWIFTIFY_LOCAL_VIDEO)
+    swiftify_test(tst_video FakeCore.h ViewRig.h)
+    target_link_libraries(tst_video PRIVATE swiftify_appplugin Qt6::GuiPrivate)
+endif()

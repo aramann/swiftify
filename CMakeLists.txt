@@ -19,7 +19,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Swiftify
-    VERSION 0.26.6
+    VERSION 0.27.0
     DESCRIPTION "A native Spotify client"
     LANGUAGES C CXX)
 
@@ -60,6 +60,9 @@ option(SWIFTIFY_DESKTOP_INTEGRATION "Build the Linux desktop integration" ${SWIF
 # spotify soloist plays spotify's songs for accounts spotify no longer gives
 # librespot the keys for.
 option(SWIFTIFY_SOLOIST "Play Spotify songs through Spotify Soloist when it is installed" ON)
+# local video files (mp4, mkv, webm, ...) play via Qt Multimedia; off by default
+# so lean builds do not pull in Qt Multimedia and FFmpeg.
+option(SWIFTIFY_LOCAL_VIDEO "Play local video files via Qt Multimedia" OFF)
 
 find_package(Qt6 6.10 REQUIRED COMPONENTS
     Core Gui Network Concurrent Qml Quick QuickControls2 ShaderTools)
@@ -77,6 +80,9 @@ if(SWIFTIFY_DESKTOP_INTEGRATION)
 endif()
 if(SWIFTIFY_SOLOIST)
     find_package(Qt6 6.10 REQUIRED COMPONENTS WebSockets)
+endif()
+if(SWIFTIFY_LOCAL_VIDEO)
+    find_package(Qt6 6.10 REQUIRED COMPONENTS Multimedia MultimediaQuick)
 endif()
 find_package(Qt6Keychain REQUIRED)
 if(WIN32)
@@ -254,8 +260,16 @@ else()
     endif()
 endif()
 
+if(NOT SWIFTIFY_LOCAL_VIDEO)
+    list(FILTER SWIFTIFY_SOURCES EXCLUDE REGEX "^src/playback/LocalVideoPlayer\\.(cpp|h)$")
+    list(FILTER SWIFTIFY_SOURCES EXCLUDE REGEX "^src/library/LocalVideoProbe\\.(cpp|h)$")
+endif()
+
 file(GLOB_RECURSE SWIFTIFY_QML CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
     qml/*.qml)
+if(NOT SWIFTIFY_LOCAL_VIDEO)
+    list(FILTER SWIFTIFY_QML EXCLUDE REGEX "^qml/immersive/ImmersiveVideoFrame\\.qml$")
+endif()
 file(GLOB SWIFTIFY_SINGLETONS CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
     qml/design/*.qml)
 set_source_files_properties(${SWIFTIFY_SINGLETONS} PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -270,7 +284,7 @@ qt_add_resources(swiftify_app "swiftify_translations"
     FILES translations/ru.json translations/de.json)
 qt_add_qml_module(swiftify_app
     URI Swiftify
-    VERSION 0.26.6
+    VERSION 0.27.0
     SOURCES ${SWIFTIFY_SOURCES}
     QML_FILES ${SWIFTIFY_QML}
     RESOURCES resources/swiftify-icon.png resources/cameo.png
@@ -335,7 +349,9 @@ target_compile_definitions(swiftify_app PUBLIC
 target_compile_definitions(swiftify_app PRIVATE
     SWIFTIFY_BUILD_FONT_DIRECTORY="${SWIFTIFY_FONT_DIRECTORY}")
 # main.cpp picks the core, and is built outside swiftify_app
-target_compile_definitions(swiftify_app PUBLIC $<$<BOOL:${SWIFTIFY_SOLOIST}>:SWIFTIFY_HAS_SOLOIST>)
+target_compile_definitions(swiftify_app PUBLIC
+    $<$<BOOL:${SWIFTIFY_SOLOIST}>:SWIFTIFY_HAS_SOLOIST>
+    $<$<BOOL:${SWIFTIFY_LOCAL_VIDEO}>:SWIFTIFY_HAS_LOCAL_VIDEO>)
 if(TARGET Qt6::DBus)
     target_link_libraries(swiftify_app PUBLIC Qt6::DBus)
 endif()
@@ -346,8 +362,20 @@ if(SWIFTIFY_SOLOIST)
         target_link_libraries(swiftify_app PUBLIC iphlpapi ws2_32)
     endif()
 endif()
+if(SWIFTIFY_LOCAL_VIDEO)
+    target_link_libraries(swiftify_app PUBLIC Qt6::Multimedia)
+endif()
 if(SWIFTIFY_DESKTOP_INTEGRATION)
     target_link_libraries(swiftify_app PUBLIC PkgConfig::PULSE)
+endif()
+if(UNIX AND NOT ANDROID AND NOT APPLE)
+    find_library(MECAB_LIBRARY mecab)
+    find_path(MECAB_INCLUDE_DIR mecab.h)
+    if(MECAB_LIBRARY AND MECAB_INCLUDE_DIR)
+        target_link_libraries(swiftify_app PUBLIC ${MECAB_LIBRARY})
+        target_include_directories(swiftify_app PUBLIC ${MECAB_INCLUDE_DIR})
+        target_compile_definitions(swiftify_app PUBLIC SWIFTIFY_HAS_MECAB)
+    endif()
 endif()
 if(APPLE)
     target_link_libraries(swiftify_app PUBLIC "-framework AppKit" "-framework MediaPlayer" "-framework QuartzCore")
@@ -378,16 +406,25 @@ if(WIN32)
         #include <roapi.h>
         #include <windows.media.h>
         #include <systemmediatransportcontrolsinterop.h>
-        using Handler = ABI::Windows::Foundation::ITypedEventHandler<
+        using ButtonHandler = ABI::Windows::Foundation::ITypedEventHandler<
             ABI::Windows::Media::SystemMediaTransportControls *,
             ABI::Windows::Media::SystemMediaTransportControlsButtonPressedEventArgs *>;
+        using PositionHandler = ABI::Windows::Foundation::ITypedEventHandler<
+            ABI::Windows::Media::SystemMediaTransportControls *,
+            ABI::Windows::Media::PlaybackPositionChangeRequestedEventArgs *>;
         int main()
         {
             ABI::Windows::Media::ISystemMediaTransportControls *controls = nullptr;
+            ABI::Windows::Media::ISystemMediaTransportControls2 *controls2 = nullptr;
+            ABI::Windows::Media::ISystemMediaTransportControlsTimelineProperties *timeline = nullptr;
             ABI::Windows::Media::IMusicDisplayProperties2 *music = nullptr;
             ISystemMediaTransportControlsInterop *interop = nullptr;
-            Handler *handler = nullptr;
-            return __uuidof(Handler).Data1 != 0 && !controls && !music && !interop && !handler ? 0 : 1;
+            ButtonHandler *buttonHandler = nullptr;
+            PositionHandler *positionHandler = nullptr;
+            const auto *timelineClass = RuntimeClass_Windows_Media_SystemMediaTransportControlsTimelineProperties;
+            return __uuidof(ButtonHandler).Data1 != 0 && __uuidof(PositionHandler).Data1 != 0
+                && timelineClass && !controls && !controls2 && !timeline && !music
+                && !interop && !buttonHandler && !positionHandler ? 0 : 1;
         }
     ]=] SWIFTIFY_HAVE_SMTC)
     unset(CMAKE_REQUIRED_LIBRARIES)
@@ -512,6 +549,9 @@ install(TARGETS swiftify
 if(NOT APPLE)
     install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/swiftify)
     install(FILES ${SWIFTIFY_THIRD_PARTY_LICENSES} DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/swiftify)
+endif()
+if(WIN32)
+    install(FILES tools/swiftify-with-logs.bat DESTINATION .)
 endif()
 if(NOT APPLE AND NOT WIN32)
     # the desktop entry's name is the wayland app id (see main.cpp), which is

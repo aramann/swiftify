@@ -45,6 +45,8 @@ struct LyricLine {
     /// backing vocals sung along with it, and their words
     QString backing = {};
     QList<LyricWord> backingSyllables = {};
+    /// the words in latin letters, when they are japanese
+    QString romaji = {};
 };
 
 /// spotify's color-lyrics, as the core returns them (SpotifyLyrics.swift)
@@ -78,6 +80,7 @@ class LyricsModel : public QAbstractListModel {
 public:
     enum Role {
         WordsRole = Qt::UserRole + 1,
+        RomajiRole,
         StartTimeMsRole,
         EndTimeMsRole,
         SyllablesRole,
